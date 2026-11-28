@@ -1,6 +1,7 @@
 // All standard admin CRUD modules built from the generic factory, plus activity log + settings.
 const express = require('express');
 const prisma = require('../db');
+const { LIVE_CASE } = require('../lib/caseProgress');
 const { requireAdmin } = require('./auth');
 const { crudRouter, str, int, inSet } = require('./_crud');
 const { CATEGORIES, splitCategories } = require('../lib/categories');
@@ -57,7 +58,7 @@ async function syncTriageToPatient(report, category, assigned) {
   const soMatch = report.patientUhid
     ? { patientUhid: report.patientUhid }
     : { patientName: { equals: report.patientName, mode: 'insensitive' } };
-  const so = await prisma.secondOpinion.findFirst({ where: soMatch });
+  const so = await prisma.secondOpinion.findFirst({ where: { AND: [soMatch, LIVE_CASE] }, orderBy: [{ createdAt: 'desc' }] });
   const now = new Date();
   const submitted = report.date || `${now.getDate()} ${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
   const liveStatus = assigned ? 'Under Review' : 'Awaiting Review';

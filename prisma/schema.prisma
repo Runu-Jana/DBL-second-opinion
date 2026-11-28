@@ -188,11 +188,13 @@ model Patient {
   status     String   @default("New Patient")   // New Patient / Under Treatment / Follow-up / Completed
   doctor     String?                            // assigned oncologist name
   lastVisit  String?                            // display date, e.g. "16 May 2024"
+  hospital   String?                            // treating hospital (patient intake)
   notes      String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
   @@index([status])
+  @@index([phone])
 }
 
 model DoctorApplication {
@@ -226,6 +228,8 @@ model Report {
   status      String   @default("Pending Review") // Pending Review / Reviewed / Uploaded / Archived
   notes       String?
   aiSummary   String?                             // AI-generated reading (decision-support for the counselor/doctor)
+  caseId      Int?                                // SecondOpinion.id this file belongs to (null = legacy, patient-level)
+  docType     String?                             // biopsy / scan / blood / plan / genetic / prescription / other (patient intake checklist)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -275,10 +279,27 @@ model SecondOpinion {
   reviewStartedAt DateTime?                      // first time the specialist opened the case
   deliveredAt   DateTime?                        // when the opinion was released to the patient
   openedByPatientAt DateTime?                    // when the patient first opened the delivered opinion (clears the dashboard banner)
+  // ---- patient self-serve journey (mobile OTP -> 4-step intake -> pay -> tracker) ----
+  caseNo        String?                            // patient-facing case ID (unique in practice; no DB constraint so the deploy-time db push needs no data-loss flag), e.g. "DBL-SO-24791"
+  service       String?                            // so | tpr | cmd (see server/lib/services.js); null = legacy upload
+  patientAge    Int?
+  patientSex    String?
+  stage         String?
+  hospital      String?
+  treatment     String?
+  consentAt     DateTime?                          // when all three consents were ticked
+  amount        Int?                               // rupees charged
+  paidAt        DateTime?
+  dueAt         DateTime?                          // report promised by (working days from payment)
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  actionNeeded  String?                            // what the care team needs from the patient (shows "Action needed")
+  checkedAt     DateTime?                          // counsellor confirmed the reports are complete
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
   @@index([status])
+  @@index([patientUhid])
 }
 
 model Medication {
@@ -306,6 +327,8 @@ model Invoice {
   method      String   @default("Card")            // Card / UPI / Cash / Bank Transfer / Insurance
   status      String   @default("Pending")         // Paid / Pending / Overdue / Refunded
   notes       String?
+  caseId      Int?                                 // SecondOpinion.id paid for (online payments)
+  razorpayPaymentId String?                        // checked before insert so verify + webhook stay idempotent
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -388,6 +411,7 @@ model Message {
   body          String
   readByCare    Boolean  @default(false)        // false = unread in the admin inbox
   readByPatient Boolean  @default(true)         // false = unread for the patient
+  caseId        Int?                            // SecondOpinion.id the message is about (null = general, shown on the latest case)
   createdAt     DateTime @default(now())
 
   @@index([patientUhid])

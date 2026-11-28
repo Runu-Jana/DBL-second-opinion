@@ -338,6 +338,7 @@ module.exports.inviteStaff = inviteStaff;   // used by doctor-application approv
 module.exports.linkOrigin = linkOrigin;
 
 module.exports.signPatient = signPatient;
+module.exports.JWT_SECRET = JWT_SECRET;   // signs read-only report share links (routes/cases.js)
 module.exports.requireCounsellor = requireCounsellor;
 module.exports.portalFor = portalFor;   // used by the staff directory to say which roles can log in
 

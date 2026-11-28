@@ -87,7 +87,7 @@ export default function CounsellorPortal({ api, me, onLogout, preview = false })
 
         <div className="admin-table-wrap">
           <table className="admin-table">
-            <thead><tr><th>Patient</th><th>UHID</th><th>Documents</th><th>Case report</th><th>Assigned to</th><th>Joined</th><th></th></tr></thead>
+            <thead><tr><th>Patient</th><th>UHID</th><th>Documents</th><th>Case report</th><th>Assigned to</th><th>Report due</th><th></th></tr></thead>
             <tbody>
               {loading && <tr><td colSpan="7" className="admin-empty">Loading…</td></tr>}
               {!loading && !shown.length && <tr><td colSpan="7" className="admin-empty">No patient folders yet.</td></tr>}
@@ -109,7 +109,11 @@ export default function CounsellorPortal({ api, me, onLogout, preview = false })
                   </td>
                   <td>{f.hasReport ? <span className="adm-badge green">Written</span> : <span className="adm-badge gray">Not written</span>}</td>
                   <td>{f.assignedDoctor || <span className="adm-badge amber">Unassigned</span>}</td>
-                  <td>{fmtDate(f.joined)}</td>
+                  <td>
+                    {f.dueAt ? fmtDate(f.dueAt) : <span className="cns-muted">joined {fmtDate(f.joined)}</span>}
+                    {f.late && <span className="adm-badge rose" style={{ marginLeft: '.4rem' }}>Late</span>}
+                    {f.actionNeeded && <span className="adm-badge amber" style={{ marginLeft: '.4rem' }}>Waiting on patient</span>}
+                  </td>
                   <td><div className="row-actions"><button className="icon-btn" onClick={() => setOpenId(f.id)}>Open folder</button></div></td>
                 </tr>
               ))}
@@ -155,6 +159,9 @@ function Folder({ api, id, onBack, flash, msg, me, onLogout, preview = false }) 
   const [doctor, setDoctor] = useState('');
   const [busy, setBusy] = useState('');
   const [changing, setChanging] = useState(false);   // reveal the picker again to change an existing assignment
+  const [ask, setAsk] = useState('');                 // "ask the patient for something" text
+  const [thread, setThread] = useState(null);         // messages with the patient
+  const [reply, setReply] = useState('');
 
   // The case-report box starts small and grows with what is typed, up to a cap, then scrolls —
   // so an empty folder is not dominated by a tall empty field, and a long assessment still fits.
@@ -175,6 +182,8 @@ function Folder({ api, id, onBack, flash, msg, me, onLogout, preview = false }) 
     setDoctor(d.case?.expert || '');
   }).catch((e) => flash(e.message));
   useEffect(load, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadThread = () => api(`/counsellor/folders/${id}/messages`).then(setThread).catch(() => setThread([]));
+  useEffect(() => { loadThread(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!data) return <div className="doc-shell"><Topbar name={me?.name} me={me} onLogout={onLogout} api={api} /><main className="doc-main"><p>Loading folder…</p></main></div>;
 
@@ -199,6 +208,28 @@ function Folder({ api, id, onBack, flash, msg, me, onLogout, preview = false }) 
     setBusy('save');
     api(`/counsellor/folders/${id}/report`, { method: 'PUT', body: JSON.stringify({ report, cancerType, priority }) })
       .then(() => { flash('Case report saved.'); return load(); })
+      .catch((e) => flash(e.message))
+      .finally(() => setBusy(''));
+  };
+  const markChecked = () => {
+    setBusy('checked');
+    api(`/counsellor/folders/${id}/checked`, { method: 'POST' })
+      .then(() => { flash('Marked as checked. The patient can see it.'); return load(); })
+      .catch((e) => flash(e.message))
+      .finally(() => setBusy(''));
+  };
+  const sendAsk = (text) => {
+    setBusy('ask');
+    api(`/counsellor/folders/${id}/request`, { method: 'POST', body: JSON.stringify({ text }) })
+      .then(() => { flash(text ? 'Request sent. The patient sees "Action needed".' : 'Request cleared.'); setAsk(''); loadThread(); return load(); })
+      .catch((e) => flash(e.message))
+      .finally(() => setBusy(''));
+  };
+  const sendReply = () => {
+    if (!reply.trim()) return;
+    setBusy('reply');
+    api(`/counsellor/folders/${id}/messages`, { method: 'POST', body: JSON.stringify({ text: reply }) })
+      .then(() => { setReply(''); return loadThread(); })
       .catch((e) => flash(e.message))
       .finally(() => setBusy(''));
   };
@@ -244,6 +275,58 @@ function Folder({ api, id, onBack, flash, msg, me, onLogout, preview = false }) 
           <section className="dash-card">
             <div className="dash-card-head"><h2>What the patient asked</h2></div>
             <pre className="cns-ai">{data.case.patientQuestions}</pre>
+          </section>
+        )}
+
+        {/* ---- the case the patient opened and paid for (self-serve journey) ---- */}
+        {data.case && (
+          <section className="dash-card">
+            <div className="dash-card-head">
+              <h2>Case {data.case.caseNo || ''}</h2>
+              <span className="cns-muted">
+                {data.case.paidAt ? `Paid ${fmtDate(data.case.paidAt)}` : 'Free upload'}
+                {data.case.dueAt ? ` · report due ${fmtDate(data.case.dueAt)}` : ''}
+                {data.case.dueAt && data.case.status !== 'Delivered' && new Date(data.case.dueAt) < new Date() ? ' · LATE' : ''}
+              </span>
+            </div>
+            {(data.case.patientAge || data.case.patientSex || data.case.stage || data.case.hospital || data.case.treatment) && (
+              <p className="cns-muted" style={{ marginTop: 0 }}>
+                {[data.case.patientName, data.case.patientAge && `${data.case.patientAge} yrs`, data.case.patientSex, data.case.cancerType, data.case.stage, data.case.hospital, data.case.treatment && `Treatment so far: ${data.case.treatment}`].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            <div className="cns-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              {data.case.checkedAt
+                ? <span className="adm-badge green">Reports checked {fmtDate(data.case.checkedAt)}</span>
+                : <button type="button" className="doc-btn doc-btn-primary" disabled={preview || busy === 'checked'} onClick={markChecked}>{busy === 'checked' ? 'Saving…' : 'Mark reports checked'}</button>}
+              {data.case.actionNeeded && (
+                <span className="adm-badge amber">Waiting on patient: {data.case.actionNeeded}
+                  <button type="button" className="link-btn" disabled={preview} onClick={() => sendAsk('')} style={{ marginLeft: '.4rem' }}>Clear</button>
+                </span>
+              )}
+            </div>
+            {!preview && (
+              <div className="cns-row" style={{ marginTop: '.8rem' }}>
+                <label style={{ flex: 1 }}>Ask the patient for something
+                  <input className="cns-text" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="e.g. Please upload the full PET-CT report (all pages)." />
+                </label>
+                <button type="button" className="doc-btn doc-btn-outline" disabled={busy === 'ask' || !ask.trim()} onClick={() => sendAsk(ask.trim())}>Send request</button>
+              </div>
+            )}
+            <h3 style={{ margin: '1rem 0 .4rem', fontSize: '1rem' }}>Messages with the patient</h3>
+            <div className="cns-thread" style={{ display: 'flex', flexDirection: 'column', gap: '.4rem', maxHeight: 260, overflowY: 'auto' }}>
+              {thread === null ? <p className="cns-muted">Loading…</p> : thread.length === 0 ? <p className="cns-muted">No messages yet.</p> : thread.map((m) => (
+                <div key={m.id} style={{ alignSelf: m.sender === 'patient' ? 'flex-start' : 'flex-end', maxWidth: '80%', background: m.sender === 'patient' ? '#f2f8f8' : '#d0efec', borderRadius: 10, padding: '.5rem .75rem' }}>
+                  <div>{m.body}</div>
+                  <small className="cns-muted">{m.sender === 'patient' ? 'Patient' : (m.author || 'Care team')} · {fmtDate(m.createdAt)}</small>
+                </div>
+              ))}
+            </div>
+            {!preview && (
+              <div className="cns-row" style={{ marginTop: '.6rem' }}>
+                <input className="cns-text" style={{ flex: 1 }} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Reply to the patient" onKeyDown={(e) => { if (e.key === 'Enter') sendReply(); }} />
+                <button type="button" className="doc-btn doc-btn-primary" disabled={busy === 'reply' || !reply.trim()} onClick={sendReply}>Send</button>
+              </div>
+            )}
           </section>
         )}
 

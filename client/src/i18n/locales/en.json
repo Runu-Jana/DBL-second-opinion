@@ -13,7 +13,8 @@
     "resources": "Resources",
     "dashboard": "Dashboard",
     "cta": "Get a Second Opinion",
-    "login": "Login"
+    "login": "Login",
+    "so": "Second Opinion"
   },
   "footer": {
     "quickLinks": "Quick Links",
@@ -325,5 +326,229 @@
     "helpH": "Still not finding what you need?",
     "helpSub": "Our team is happy to point you in the right direction.",
     "helpCta": "Contact us"
+  },
+  "so": {
+    "eyebrow": "Oncology Second Opinion",
+    "h1a": "Be Sure About Your Diagnosis",
+    "h1b": "and Treatment Plan.",
+    "sub": "Upload your reports. A specialist oncologist reviews your diagnosis, stage and treatment plan, and tells you in writing whether it is right for you, and what other options you have.",
+    "cta": "Get a Second Opinion",
+    "ctaSub": "Upload your reports",
+    "how": "How It Works",
+    "howSub": "4 simple steps",
+    "trust1": "Reviewed by specialist oncologists",
+    "trust2": "Written report in 5 working days",
+    "trust3": "No travel. Private and confidential.",
+    "whenTitle": "Who Is a Second Opinion For?",
+    "whenSub": "Anyone facing cancer, at any stage: just diagnosed, during treatment, or after it. You do not need a special reason. Most families come to us because of one of these.",
+    "when": [
+      [
+        "You want peace of mind",
+        "Everything may already be right. Hearing it from a second expert lets you go ahead without doubt."
+      ],
+      [
+        "You feel confused",
+        "Too many reports, medical words and opinions. We explain where things stand, in plain language."
+      ],
+      [
+        "You still have questions",
+        "Hospital visits are short. Get clear answers to the questions you did not get to ask."
+      ],
+      [
+        "A big decision is coming",
+        "Surgery, chemotherapy, radiation or a new medicine. Be sure before you start."
+      ],
+      [
+        "Something does not feel right",
+        "Treatment is not going as hoped, the advice keeps changing, or doctors disagree."
+      ],
+      [
+        "You are caring for someone you love",
+        "Near or far, make sure your parent, partner or child is getting the right care."
+      ]
+    ],
+    "reviewEyebrow": "What we review",
+    "reviewTitle": "Your oncologist looks at every report",
+    "reviewSub": "Upload what you have. If something important is missing, our team tells you before the review begins.",
+    "reviewed": [
+      [
+        "Biopsy and pathology report",
+        "Cancer type, grade, and markers such as ER, PR, HER2, PD-L1"
+      ],
+      [
+        "Scans: CT, PET-CT, MRI",
+        "Size of the tumour and whether it has spread"
+      ],
+      [
+        "Blood reports and tumour markers",
+        "How the body is coping and how the cancer is responding"
+      ],
+      [
+        "Genetic and molecular tests",
+        "Mutations that may open up targeted therapy (if done)"
+      ],
+      [
+        "Your current treatment plan",
+        "Surgery, chemotherapy, radiation, targeted or immunotherapy advised"
+      ]
+    ],
+    "answersEyebrow": "What your report answers",
+    "answersTitle": "Five clear answers, in writing",
+    "answers": [
+      [
+        "Is the diagnosis right?",
+        "Does every report agree on the cancer type and its features?"
+      ],
+      [
+        "Is the stage right?",
+        "Do the scans and pathology support the stage you were given?"
+      ],
+      [
+        "Is this treatment plan right for you?",
+        "Does the advised plan match your cancer, stage, age and health?"
+      ],
+      [
+        "What other options do you have?",
+        "Alternatives, newer therapies and clinical trials worth asking about."
+      ],
+      [
+        "What should you ask your doctor?",
+        "Clear questions to take to your next appointment."
+      ]
+    ],
+    "sampleReport": "Second Opinion Report",
+    "sampleLayout": "Sample layout",
+    "sampleDiag": "Diagnosis and stage",
+    "samplePlan": "Treatment plan",
+    "sampleOptions": "Other options",
+    "sampleSign": "Oncologist · Checked by DBL",
+    "howTitle": "How It Works",
+    "howLead": "Everything happens online. You never have to travel.",
+    "steps": [
+      [
+        "Upload your reports",
+        "Sign in with your mobile number, add your reports and tell us your main concern."
+      ],
+      [
+        "We prepare your case",
+        "DBL checks that every report is there, then assigns an oncologist who specialises in your cancer type."
+      ],
+      [
+        "The oncologist reviews",
+        "Your diagnosis, stage and treatment plan are reviewed, and the opinion is written. DBL checks it before release."
+      ],
+      [
+        "You get your report",
+        "On your dashboard and by email within 5 working days. Book a call if you want to discuss it."
+      ]
+    ],
+    "whoEyebrow": "Who reviews your case",
+    "whoTitle": "Specialist oncologists, matched to your cancer",
+    "whoSub": "Your case goes to an oncologist who treats your type of cancer. Every report is checked by DBL before it reaches you.",
+    "meet": "Meet our oncologists",
+    "cancersLabel": "Cancers we review",
+    "cancers": [
+      "Breast",
+      "Lung",
+      "Head and neck",
+      "Colorectal",
+      "Cervical",
+      "Ovarian",
+      "Uterine",
+      "Prostate",
+      "Stomach",
+      "Oesophageal",
+      "Liver",
+      "Gallbladder",
+      "Pancreatic",
+      "Kidney",
+      "Bladder",
+      "Thyroid",
+      "Brain",
+      "Leukaemia",
+      "Lymphoma",
+      "Myeloma",
+      "Sarcoma",
+      "Childhood cancers"
+    ],
+    "askTitle": "Not sure if you need a second opinion? Ask us — it's free.",
+    "askSub": "Send one short message. Our team replies on WhatsApp and tells you whether a second opinion will help. We don't review reports or give an opinion on a case here.",
+    "askQ": "Your question",
+    "askQph": "e.g. My mother has been advised chemotherapy after surgery. Should we get a second opinion?",
+    "askPhone": "WhatsApp number",
+    "askSend": "Send question",
+    "askSent": "Message sent",
+    "askSentSub": "Our team will reply on WhatsApp soon.",
+    "faqTitle": "Questions people ask",
+    "faq": [
+      [
+        "Will my treating doctor mind?",
+        "Second opinions are a normal part of cancer care, and most doctors expect them. You decide whether to share our report with your doctor."
+      ],
+      [
+        "Which reports do I need?",
+        "Your biopsy (histopathology) report, scan reports (CT, PET-CT or MRI), recent blood reports and your current treatment plan. Add genetic test reports if you have them. Upload what you have; we will tell you if anything important is missing."
+      ],
+      [
+        "What if the opinion is different from my doctor's?",
+        "The report explains why, in plain language, and gives you clear questions to discuss with your treating doctor. Your treating doctor stays in charge of your treatment."
+      ],
+      [
+        "Do I need to travel?",
+        "No. Everything happens online. You upload reports from your phone and get the report on your dashboard and by email."
+      ],
+      [
+        "Can family members abroad use this?",
+        "Yes. Anyone can upload reports for a family member in India and follow the case from abroad."
+      ],
+      [
+        "Who sees my reports?",
+        "Only the DBL team and the oncologist reviewing your case."
+      ]
+    ],
+    "emergency": "Not an emergency service. In an emergency, go to the nearest hospital.",
+    "waLabel": "Chat with us",
+    "waHours": "Replies 9am–9pm",
+    "svcBack": "Back",
+    "svcGood": "Right for you if",
+    "svcNot": "Not the right fit if",
+    "svcIncl": "What is included",
+    "svcReady": "What to keep ready",
+    "svcReadyHint": "Photos or PDFs are fine. Upload what you have; we will ask if something is missing.",
+    "svcStart": "Start your case",
+    "svcReview": "You will review everything before paying.",
+    "svcSteps": [
+      "Sign in with your mobile number",
+      "Upload reports in 4 short steps",
+      "Pay, then track it in My Cases"
+    ],
+    "soName": "Cancer Second Opinion",
+    "soOneLine": "A specialist oncologist reviews your reports, diagnosis, stage and treatment plan, and writes a clear opinion with your options.",
+    "soGood": [
+      "You have just been diagnosed and want the diagnosis and stage checked",
+      "You have been advised surgery, chemotherapy or radiation and want to be sure",
+      "Treatment is not working, or the cancer has come back",
+      "Different doctors have given you different advice"
+    ],
+    "soNot": [
+      "You only have a general question → Ask us free on the home page",
+      "It is an emergency → go to the nearest hospital now"
+    ],
+    "soIncl": [
+      "Review of every report and scan you upload",
+      "Is the diagnosis right? Is the stage right?",
+      "Is the treatment plan right for you?",
+      "Other options: alternatives, newer therapies, clinical trials",
+      "Questions to take to your treating doctor",
+      "Written report on your dashboard and by email",
+      "Option to book a call to discuss the report"
+    ],
+    "soDocs": [
+      "Biopsy / histopathology report",
+      "Scan reports (CT, PET-CT, MRI)",
+      "Recent blood reports",
+      "Current treatment plan or prescription",
+      "Genetic or molecular tests (if done)"
+    ]
   }
 }

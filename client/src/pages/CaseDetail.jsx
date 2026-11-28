@@ -1,146 +1,155 @@
-import { useState, useEffect } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import DashboardLayout from '../components/DashboardLayout.jsx';
 import { patientApi } from '../api.js';
+import { Chip, Tracker, Ic, rupee, shortDate, timeStamp } from '../lib/journey.jsx';
 
-const s = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' };
-const Ico = {
-  back: <svg viewBox="0 0 24 24" {...s}><path d="m15 18-6-6 6-6" /></svg>,
-  file: <svg viewBox="0 0 24 24" {...s}><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v4h4" /></svg>,
-  download: <svg viewBox="0 0 24 24" {...s}><path d="M12 4v11M8 11l4 4 4-4M5 20h14" /></svg>,
-  check: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4 10-10" /></svg>,
-};
-// Case-level statuses (from /portal/cases), not the per-file report statuses.
-const STONE = { 'Awaiting Review': 'amber', 'Under Review': 'blue', 'Opinion Ready': 'green', Delivered: 'green', Pending: 'amber' };
-const initials = (n = '') => n.replace(/^(Dr|Mr|Ms|Mrs)\.?\s*/i, '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-const STEPS = ['Report Received', 'Triaged & Categorised', 'Specialist Assigned', 'Reviewed by Specialist'];
+const TABS = [['progress', 'Progress'], ['docs', 'Documents'], ['messages', 'Messages']];
 
+// One page per case with three tabs. The tracker matches the staff workflow step for step.
 export default function CaseDetail() {
   const { id } = useParams();
-  const [kase, setKase] = useState(undefined); // undefined = loading, null = not found
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'progress';
+  const setTab = (t) => setParams(t === 'progress' ? {} : { tab: t }, { replace: true });
 
+  const [kase, setKase] = useState(null);
+  const [err, setErr] = useState('');
+  const [msgs, setMsgs] = useState(null);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef(null);
+  const endRef = useRef(null);
+
+  const load = useCallback(() => patientApi(`/cases/${id}`).then(setKase).catch((e) => setErr(e.message)), [id]);
+  useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    // A case is the whole group of documents the patient sent, not a single file. The link that
-    // brought us here carries one document's id (or the case id), so find the case that holds it
-    // and show every document in it — the previous version showed only the one file that was
-    // clicked, which lost the rest of a multi-document upload.
-    patientApi('/portal/cases')
-      .then((list) => {
-        const found = list.find((c) => String(c.id) === String(id))
-          || list.find((c) => (c.documents || []).some((d) => String(d.id) === String(id)));
-        setKase(found || null);
-      })
-      .catch(() => setKase(null));
-  }, [id]);
+    if (tab !== 'messages') return;
+    patientApi(`/cases/${id}/messages`).then((m) => { setMsgs(m); setKase((k) => (k ? { ...k, unread: 0 } : k)); }).catch((e) => setErr(e.message));
+  }, [tab, id]);
+  useEffect(() => { if (endRef.current) endRef.current.scrollIntoView({ block: 'nearest' }); }, [msgs]);
 
-  if (kase === undefined) return <DashboardLayout active="cases"><div className="dash-card empty"><p>Loading…</p></div></DashboardLayout>;
-  if (kase === null) return (
-    <DashboardLayout active="cases">
-      <Link to="/dashboard/cases" className="back-link">{Ico.back} Back to My Cases</Link>
-      <div className="dash-card empty"><p>This case could not be found.</p></div>
-    </DashboardLayout>
-  );
+  const send = async (e) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setSending(true);
+    try { const m = await patientApi(`/cases/${id}/messages`, { method: 'POST', body: JSON.stringify({ text }) }); setMsgs((l) => [...(l || []), m]); setText(''); }
+    catch (ex) { setErr(ex.message); } finally { setSending(false); }
+  };
+  const onFiles = async (e) => {
+    const files = [...(e.target.files || [])];
+    if (!files.length) return;
+    setUploading(true); setErr('');
+    try {
+      const fd = new FormData(); fd.append('docType', 'other'); files.forEach((f) => fd.append('reports', f));
+      await patientApi(`/cases/${id}/files`, { method: 'POST', body: fd });
+      await load();
+    } catch (ex) { setErr(ex.message); } finally { setUploading(false); if (fileRef.current) fileRef.current.value = ''; }
+  };
 
-  const c = kase;
-  const documents = c.documents || [];
-  // Derive live progress from the case's real triage/review state (set by admin + doctor).
-  const done = [true, !!c.cancerType, !!c.doctor, !!c.delivered];
-  const step = done.filter(Boolean).length; // index of the current (first not-done) step
-  const reviewed = done[3];
+  if (!kase) {
+    return (
+      <DashboardLayout active="cases">
+        {err ? <div className="pj-alert bad">{err}</div> : <div className="pj-card"><p className="pj-muted" style={{ margin: 0 }}>Loading…</p></div>}
+      </DashboardLayout>
+    );
+  }
+
+  const p = kase.progress;
+  const done = p.state === 'done';
+  const unpaid = p.state === 'draft' || p.state === 'unpaid';
+  let body = null;
+  if (tab === 'progress') {
+    body = (
+      <>
+        {unpaid ? (
+          <div className="pj-alert warn">
+            <strong>{p.state === 'draft' ? 'Your case is not submitted yet.' : 'Your case is waiting for payment.'}</strong>
+            <Link className="pj-btn primary" style={{ alignSelf: 'flex-start' }} to={p.state === 'draft' ? `/start?service=${kase.service}` : `/pay/${kase.id}`}>{p.state === 'draft' ? 'Finish your case' : 'Continue to payment'}</Link>
+          </div>
+        ) : <Tracker progress={p} actionNeeded={kase.actionNeeded} />}
+        {done && <Link className="pj-btn primary block" to={`/dashboard/cases/${kase.id}/report`}>Read your report</Link>}
+        {p.state === 'late' && <div className="pj-alert bad">Your report is taking longer than promised. We will message you here with the new time.</div>}
+      </>
+    );
+  } else if (tab === 'docs') {
+    body = (
+      <>
+        <div className="pj-stack-s">
+          {kase.files.length ? kase.files.map((x) => (
+            <div className="pj-file" key={x.id}><span>{Ic.doc}{x.name}</span><span className="pj-muted pj-small">{x.label}</span></div>
+          )) : <p className="pj-soft" style={{ margin: 0 }}>No files yet.</p>}
+          {done && <div className="pj-file" style={{ borderColor: 'var(--teal)' }}><span>{Ic.doc}DBL {kase.serviceName} report</span><Link to={`/dashboard/cases/${kase.id}/report`} style={{ fontWeight: 700, color: 'var(--teal-dark)' }}>Open</Link></div>}
+        </div>
+        {!done && (
+          <>
+            <button type="button" className="pj-drop" onClick={() => fileRef.current && fileRef.current.click()} disabled={uploading}>{Ic.upload}{uploading ? 'Uploading…' : 'Add a report'}</button>
+            <input ref={fileRef} type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,image/*,application/pdf" onChange={onFiles} />
+            <span className="pj-hint">Photos or PDFs. The team is told as soon as you add something.</span>
+          </>
+        )}
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <div className="pj-msgs" aria-live="polite">
+          {msgs === null ? <p className="pj-muted">Loading…</p>
+            : msgs.length === 0 ? <p className="pj-soft" style={{ margin: 0 }}>No messages yet. Ask the care team anything about this case.</p>
+              : msgs.map((m) => (
+                <div key={m.id} className={'pj-msg ' + m.who}>{m.text}<small>{m.who === 'them' ? `${m.author} · ` : ''}{timeStamp(m.at)}</small></div>
+              ))}
+          <span ref={endRef} />
+        </div>
+        <form className="pj-send" onSubmit={send}>
+          <label htmlFor="msg" style={{ position: 'absolute', left: -9999 }}>Message</label>
+          <input id="msg" className="pj-input" placeholder="Write a message" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} />
+          <button className="pj-btn primary" disabled={sending || !text.trim()}>Send</button>
+        </form>
+        <span className="pj-muted pj-small">For medical emergencies, do not use messages. Go to the nearest hospital.</span>
+      </>
+    );
+  }
 
   return (
-    <DashboardLayout active="cases">
-      <Link to="/dashboard/cases" className="back-link">{Ico.back} Back to My Cases</Link>
-
-      <div className="pg-head">
-        <div>
-          <span className="case-id">{c.reference || `DBL-${String(c.id).padStart(4, '0')}`}</span>
-          <h1 style={{ marginTop: '.2rem' }}>{c.cancerType || 'Second opinion review'}</h1>
-          <p>Submitted on {c.submittedDate || '—'}</p>
-        </div>
-        <span className={'pill pill-' + (STONE[c.status] || 'blue')} style={{ fontSize: '.82rem', padding: '.4rem .8rem' }}>{c.delivered ? 'Opinion ready' : c.status}</span>
-      </div>
-
-      <div className="pg-two">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.3rem' }}>
-          <section className="dash-card">
-            <div className="dash-card-head"><h2>Case Progress</h2></div>
-            <ul className="progress-list">
-              {STEPS.map((t, i) => {
-                const state = i < step ? 'done' : i === step ? 'active' : 'todo';
-                return (
-                  <li className={'progress-step ' + state} key={t}>
-                    <span className="step-dot">{state === 'done' ? Ico.check : null}</span>
-                    <div className="step-text">
-                      <strong>{t}</strong>
-                      <span>{state === 'done' ? 'Completed' : state === 'active' ? 'In Progress' : 'Pending'}</span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-
-          <section className="dash-card">
-            <div className="dash-card-head">
-              <h2>Uploaded Reports{documents.length > 1 ? ` (${documents.length})` : ''}</h2>
-              <Link to="/dashboard/upload" className="dash-link">Add More</Link>
+    <DashboardLayout active={tab === 'messages' ? 'messages' : 'cases'}>
+      <div className="pj-split">
+        <div className="pj-stack" style={{ gap: 20 }}>
+          <Link className="pj-back" to="/dashboard/cases">{Ic.back}My Cases</Link>
+          <div className="pj-stack-s">
+            <div className="pj-row"><Chip progress={p} /><span className="pj-muted">{kase.caseNo}</span></div>
+            <h1 className="pj-h1">{p.headline}</h1>
+          </div>
+          {err && <div className="pj-alert bad">{err}</div>}
+          {p.state === 'action' && (
+            <div className="pj-alert warn">
+              <strong>Something is missing</strong>
+              <span>“{kase.actionNeeded}”</span>
+              <button type="button" className="pj-btn primary" style={{ alignSelf: 'flex-start' }} onClick={() => setTab('docs')}>Upload report</button>
             </div>
-            <div className="list">
-              {documents.length ? documents.map((d) => (
-                <div className="list-row" key={d.id}>
-                  <span className="list-ico">{Ico.file}</span>
-                  <div className="list-body"><h3>{d.type || 'Document'}</h3><p>Uploaded {d.date || '—'}</p></div>
-                  {d.fileUrl
-                    ? <a className="dash-link" href={d.fileUrl} target="_blank" rel="noreferrer">View</a>
-                    : <span className="dash-link" style={{ color: 'var(--muted)' }}>—</span>}
-                </div>
-              )) : (
-                <div className="list-row"><div className="list-body"><p>No documents on this case.</p></div></div>
-              )}
+          )}
+          <div className="pj-card pj-stack">
+            <div className="pj-tabs" role="tablist">
+              {TABS.map(([k, l]) => (
+                <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}>
+                  {l}{k === 'messages' && kase.unread > 0 && <span className="pj-badge">{kase.unread}</span>}
+                </button>
+              ))}
             </div>
-          </section>
-
-          <section className="dash-card">
-            <div className="dash-card-head"><h2>Expert Opinion</h2></div>
-            {reviewed ? (
-              <div className="list-row" style={{ borderBottom: 0, background: 'var(--teal-050)', borderRadius: '12px' }}>
-                <span className="list-ico" style={{ background: '#fff' }}>{Ico.download}</span>
-                <div className="list-body"><h3>Second Opinion Ready</h3><p>Reviewed by {c.doctor || 'our specialist'}</p></div>
-                <Link to="/dashboard/opinion" className="btn btn-primary" style={{ padding: '.55rem 1rem', fontSize: '.82rem' }}>Read opinion</Link>
-              </div>
-            ) : (
-              <div className="empty" style={{ padding: '1.6rem 1rem' }}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-                <p>{c.doctor ? `Dr. ${c.doctor.replace(/^Dr\.?\s*/i, '')} is reviewing your reports. We'll notify you within 24–48 hours.` : 'Your reports are being triaged. A specialist will be assigned shortly.'}</p>
-              </div>
-            )}
-          </section>
+            {body}
+          </div>
         </div>
-
-        <aside style={{ display: 'flex', flexDirection: 'column', gap: '1.3rem' }}>
-          <section className="dash-card">
-            <div className="dash-card-head"><h2>Assigned Specialist</h2></div>
-            {c.doctor ? (
-              <>
-                <div style={{ display: 'flex', gap: '.9rem', alignItems: 'center' }}>
-                  <span className="user-avatar" style={{ width: 48, height: 48, fontSize: '1rem' }}>{initials(c.doctor)}</span>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '.98rem', fontWeight: 800 }}>{c.doctor}</h3>
-                    <p style={{ margin: '.1rem 0 0', fontSize: '.82rem', color: 'var(--muted)' }}>{c.cancerType || 'Oncology'} specialist</p>
-                  </div>
-                </div>
-                <Link to="/dashboard/messages" className="btn btn-outline" style={{ width: '100%', justifyContent: 'center', marginTop: '1rem', padding: '.65rem', fontSize: '.85rem' }}>Message Specialist</Link>
-              </>
-            ) : (
-              <p style={{ margin: 0, fontSize: '.86rem', color: 'var(--muted)' }}>A specialist is assigned once our counsellor categorises your reports.</p>
-            )}
-          </section>
-          <section className="dash-card need-help">
-            <h3>Book a Consultation</h3>
-            <p>Discuss this opinion with your specialist over a video call.</p>
-            <Link to="/dashboard/appointments" className="btn btn-primary">Schedule Now</Link>
-          </section>
+        <aside className="pj-card lift pj-stack pj-sticky">
+          <span className="pj-muted pj-small" style={{ fontWeight: 700, color: 'var(--teal-dark)' }}>Your service</span>
+          <strong style={{ fontSize: 21 }}>{kase.serviceName}</strong>
+          <dl className="pj-kv">
+            <div><dt>Patient</dt><dd>{kase.patientName || '—'}</dd></div>
+            {kase.cancerType && <div><dt>Cancer type</dt><dd>{kase.cancerType}</dd></div>}
+            {kase.paidAt && <div><dt>Paid</dt><dd>{rupee(kase.price)}</dd></div>}
+            {kase.dueAt && <div><dt>{done ? 'Delivered' : 'Report due'}</dt><dd>{shortDate(done ? kase.deliveredAt : kase.dueAt)}</dd></div>}
+            {kase.expert && <div><dt>Specialist</dt><dd>{kase.expert}</dd></div>}
+          </dl>
         </aside>
       </div>
     </DashboardLayout>

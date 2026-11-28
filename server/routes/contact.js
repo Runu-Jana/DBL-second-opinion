@@ -25,6 +25,21 @@ const OTP_RESEND_MS = 30 * 1000;      // cooldown between sends to one number
 const otpStore = new Map();           // normalizedPhone -> { hash, name, email, expiresAt, attempts, lastSentAt }
 const genOtp = () => String(Math.floor(100000 + Math.random() * 900000));   // 6-digit
 const genUhid = () => 'DBL' + (100000 + Math.floor(Math.random() * 900000));
+const OTP_SENDS_PER_HOUR = 5;          // per number, on top of the per-IP limiter in server.js
+const sendLog = new Map();            // normalizedPhone -> [timestamps of sends in the last hour]
+
+// A number may have been typed into the admin panel as "98765 43210" or "+91-98765-43210" before
+// OTP existed. Match on the last 10 digits so mobile sign-in finds that patient's old cases.
+async function findPatientByPhone(phone) {
+  const exact = await prisma.patient.findFirst({ where: { phone }, orderBy: [{ createdAt: 'asc' }] });
+  if (exact) return exact;
+  const last10 = phone.slice(-10);
+  const maybe = await prisma.patient.findMany({ where: { phone: { contains: last10.slice(-4) } }, orderBy: [{ createdAt: 'asc' }], take: 50 });
+  return maybe.find((p) => String(p.phone || '').replace(/\D/g, '').slice(-10) === last10) || null;
+}
+// Someone signing in with only a number has not told us a name yet; the case form asks for it.
+const placeholderName = (phone) => `Patient ${phone.slice(-4)}`;
+const isPlaceholderName = (name) => /^Patient \d{4}$/.test(String(name || ''));
 
 // GET  /api/contact/otp/channel -> { channel, target } so the form knows which field to require
 router.get('/otp/channel', (_req, res) => res.json({ channel: otpChannel(), target: otpTarget() }));
@@ -33,10 +48,11 @@ router.get('/otp/channel', (_req, res) => res.json({ channel: otpChannel(), targ
 router.post('/otp/send', async (req, res) => {
   try {
     const b = req.body || {};
+    const login = b.purpose === 'login';           // mobile sign-in: no name needed
     const name = clean(b.name);
     const phone = normalizePhone(b.phone);
     const email = clean(b.email).toLowerCase();
-    if (!name) return res.status(400).json({ error: 'Please enter your name.' });
+    if (!name && !login) return res.status(400).json({ error: 'Please enter your name.' });
     if (!phone || phone.length < 10) return res.status(400).json({ error: 'Please enter a valid phone number.' });
     if (otpTarget() === 'email' && !looksEmail(email)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
@@ -53,12 +69,18 @@ router.post('/otp/send', async (req, res) => {
       return res.status(429).json({ error: `Please wait ${wait}s before requesting another code.` });
     }
 
+    const recent = (sendLog.get(phone) || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
+    if (recent.length >= OTP_SENDS_PER_HOUR) {
+      return res.status(429).json({ error: 'Too many codes requested for this number. Please try again in an hour.' });
+    }
+    sendLog.set(phone, [...recent, Date.now()]);
+
     const code = genOtp();
     const hash = await bcrypt.hash(code, 8);
     otpStore.set(phone, { hash, name, email, expiresAt: Date.now() + OTP_TTL_MS, attempts: 0, lastSentAt: Date.now() });
 
     let result;
-    try { result = await sendCode({ to: otpTarget() === 'email' ? email : phone, name, code }); }
+    try { result = await sendCode({ to: otpTarget() === 'email' ? email : phone, name: name || 'there', code }); }
     catch (e) { console.error('otp send failed:', e.message); return res.status(502).json({ error: 'Could not send the code right now. Please try again shortly.' }); }
 
     // In DEV only (never production), return the code so the flow is testable without a live number.
@@ -83,8 +105,9 @@ router.post('/otp/verify', async (req, res) => {
 
     // Verified — create the customer record (or claim an existing one with this phone).
     // The unique `uhid` is their code; future reports attach via Report.patientUhid.
-    let patient = await prisma.patient.findFirst({ where: { phone } });
+    let patient = await findPatientByPhone(phone);
     if (!patient) {
+      if (!rec.name) rec.name = placeholderName(phone);
       let uhid = genUhid();
       for (let i = 0; i < 5 && (await prisma.patient.findUnique({ where: { uhid } })); i++) uhid = genUhid();
       // Only the channel that actually carried the code counts as verified.
@@ -92,9 +115,11 @@ router.post('/otp/verify', async (req, res) => {
       patient = await prisma.patient.create({ data: { name: rec.name, phone, email: rec.email || null, uhid, status: 'New Patient', ...verified } });
       // They have just handed us their details; say so, and tell intake there is a new lead.
       await notifyPatient(uhid, { kind: 'account', title: 'Welcome to DBL International',
-        body: `Your details are verified. Upload your medical reports and our team will review them.`, link: '/dashboard/upload' });
-      await notifyCounsellors({ kind: 'case', title: 'New patient registered',
-        body: `${rec.name} registered and may upload reports shortly.`, link: null });
+        body: `Your number is verified. Start your case to upload reports for review.`, link: '/start' });
+      if (!isPlaceholderName(rec.name)) {
+        await notifyCounsellors({ kind: 'case', title: 'New patient registered',
+          body: `${rec.name} registered and may upload reports shortly.`, link: null });
+      }
       logActivity(req, { kind: 'activity', actor: rec.name, action: `New verified customer (${otpChannel()} OTP)`, target: uhid, category: 'Patient' });
       sendContactNotification({ name: rec.name, email: rec.email || '', subject: 'New verified lead', message: `Verified via ${otpChannel()} OTP.
 Phone: +${phone}
@@ -105,7 +130,7 @@ Code: ${uhid}` }).catch((e) => console.error('lead email failed:', e.message));
       const verified = otpTarget() === 'email' ? { emailVerified: true } : { phoneVerified: true };
       patient = await prisma.patient.update({
         where: { id: patient.id },
-        data: { ...verified, name: patient.name || rec.name, email: patient.email || rec.email || null },
+        data: { ...verified, phone, name: patient.name || rec.name || placeholderName(phone), email: patient.email || rec.email || null },
       });
     }
 
@@ -131,6 +156,24 @@ router.post('/', async (req, res) => {
     sendContactNotification({ name, email, subject, message }).catch((e) => console.error('contact email failed:', e.message));
     res.status(201).json({ ok: true, id: created.id });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not send your message. Please try again.' }); }
+});
+
+// POST /api/contact/ask  (PUBLIC — the free "Ask us" box on the home page: question + WhatsApp number)
+// The team only replies whether a second opinion would help; no case review happens here.
+router.post('/ask', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const question = clean(b.question).slice(0, 300);
+    const phone = clean(b.phone).replace(/\D/g, '').slice(-10);
+    if (question.length < 10) return res.status(400).json({ error: 'Please write your question (a sentence is enough).' });
+    if (!/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({ error: 'Enter a 10-digit Indian WhatsApp number.' });
+    const created = await prisma.contactMessage.create({
+      data: { name: `WhatsApp +91 ${phone}`, email: '', subject: 'Ask us (free question)', message: `${question}\n\nReply on WhatsApp: +91 ${phone}`, status: 'New' },
+    });
+    logActivity(req, { kind: 'activity', actor: `+91 ${phone}`, action: 'New free question (Ask us)', target: phone, category: 'Contact' });
+    sendContactNotification({ name: `+91 ${phone}`, email: '', subject: 'Ask us (free question)', message: `${question}\n\nReply on WhatsApp: +91 ${phone}` }).catch((e) => console.error('ask email failed:', e.message));
+    res.status(201).json({ ok: true, id: created.id });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not send your question. Please try again.' }); }
 });
 
 // POST /api/contact/lead  (PUBLIC — the "Second Opinion" home-page pop-up: name + phone only)
@@ -191,3 +234,4 @@ router.delete('/:id', requireAdmin, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.isPlaceholderName = isPlaceholderName;

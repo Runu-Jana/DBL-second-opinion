@@ -16,9 +16,9 @@ const socials = [
 ];
 
 const COLS = [
-  { h: 'footer.quickLinks', links: [['nav.about', '/#about'], ['footer.ourServices', '/services'], ['nav.patients', '/how-it-works']] },
+  { h: 'footer.quickLinks', links: [['nav.about', '/#about'], ['footer.ourServices', '/services/second-opinion'], ['nav.patients', '/how-it-works']] },
   { h: 'nav.resources', links: [['footer.cancerGuide', '/resources'], ['footer.patientStories', '/resources'], ['footer.news', '/resources'], ['footer.blogs', '/resources'], ['footer.videos', '/resources']] },
-  { h: 'footer.support', links: [['footer.help', '/dashboard/help'], ['footer.faqs', '/dashboard/help'], ['nav.contact', '/contact'], ['footer.terms', '/terms'], ['footer.privacy', '/privacy'], ['footer.doctorLogin', '/doctor']] },
+  { h: 'footer.support', links: [['footer.help', '/contact'], ['footer.faqs', '/#faq'], ['nav.contact', '/contact'], ['footer.terms', '/terms'], ['footer.privacy', '/privacy'], ['footer.doctorLogin', '/doctor']] },
 ];
 
 export default function Footer() {
@@ -62,6 +62,7 @@ export default function Footer() {
       <div className="ft-bottom">
         <div className="container ft-bottom-inner">
           <span>{t('footer.rights')}</span>
+          <span>{t('so.emergency')}</span>
           <span>{t('footer.motto')}</span>
         </div>
       </div>

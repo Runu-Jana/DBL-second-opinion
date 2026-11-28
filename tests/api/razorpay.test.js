@@ -1,0 +1,94 @@
+// Razorpay payment confirmation. The server must run with the test keys below
+// (RAZORPAY_KEY_ID=rzp_test_suite RAZORPAY_KEY_SECRET=suite_secret RAZORPAY_WEBHOOK_SECRET=suite_whsec);
+// without them this suite skips. No call goes to Razorpay: the order id is set directly and the
+// signatures are computed here exactly as Razorpay computes them.
+(async () => {
+  const ROOT = process.cwd();
+  const crypto = require('crypto');
+  const jwt = require(ROOT + '/node_modules/jsonwebtoken');
+  const { PrismaClient } = require(ROOT + '/node_modules/@prisma/client');
+  const prisma = new PrismaClient();
+  const B = 'http://localhost:5500/api';
+  const SECRET = 'suite_secret';
+  const WH = 'suite_whsec';
+
+  let pass = 0, fail = 0;
+  const check = (n, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    ok ? pass++ : fail++;
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${ok ? '' : `  (got ${JSON.stringify(got)}, want ${JSON.stringify(want)})`}`);
+  };
+  const call = async (m, p, token, body, headers = {}) => {
+    const r = await fetch(B + p, { method: m, headers: { 'Content-Type': 'application/json', ...headers, ...(token ? { Authorization: 'Bearer ' + token } : {}) }, ...(body ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}) });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const sign = (s, d) => crypto.createHmac('sha256', s).update(d).digest('hex');
+
+  const cfg = await call('GET', '/payments/config');
+  if (!cfg.body.live || cfg.body.keyId !== 'rzp_test_suite') {
+    console.log('SKIP  server not started with the suite Razorpay keys');
+    console.log('\n0 passed, 0 failed'); await prisma.$disconnect(); process.exit(0);
+  }
+
+  const stamp = Date.now();
+  const uhid = `DBL${String(stamp).slice(-6)}`;
+  const patient = await prisma.patient.create({ data: { name: `Pay Patient ${stamp}`, uhid, phone: '91' + '7' + String(stamp).slice(-9), status: 'New Patient' } });
+  const tok = jwt.sign({ id: patient.id, uhid, name: patient.name, role: 'patient' }, 't', { expiresIn: '1d' });
+  const mk = (status, orderId) => prisma.secondOpinion.create({ data: { patientName: patient.name, patientUhid: uhid, service: 'so', status, caseNo: `DBL-SO-T${stamp}${orderId}`, razorpayOrderId: orderId, submittedDate: 'today' } });
+  const a = await mk('Awaiting Payment', `order_A${stamp}`);
+  const w = await mk('Awaiting Payment', `order_W${stamp}`);
+  const d = await mk('Draft', null);
+  await prisma.report.create({ data: { patientName: patient.name, patientUhid: uhid, caseId: a.id, status: 'Draft', type: 'Biopsy', docType: 'biopsy' } });
+
+  try {
+    console.log('\n--- order ---');
+    check('a draft cannot be paid for', (await call('POST', `/payments/cases/${d.id}/order`, tok)).status, 409);
+    check('test-pay is off when keys are set', (await call('POST', `/payments/cases/${a.id}/test-pay`, tok)).status, 404);
+
+    console.log('\n--- verify ---');
+    const payId = `pay_A${stamp}`;
+    const forged = await call('POST', `/payments/cases/${a.id}/verify`, tok, { razorpay_order_id: a.razorpayOrderId, razorpay_payment_id: payId, razorpay_signature: sign('wrong', `${a.razorpayOrderId}|${payId}`) });
+    check('forged signature rejected', forged.status, 400);
+    const wrongOrder = await call('POST', `/payments/cases/${a.id}/verify`, tok, { razorpay_order_id: w.razorpayOrderId, razorpay_payment_id: payId, razorpay_signature: sign(SECRET, `${w.razorpayOrderId}|${payId}`) });
+    check("another case's order rejected", wrongOrder.status, 400);
+    const ok = await call('POST', `/payments/cases/${a.id}/verify`, tok, { razorpay_order_id: a.razorpayOrderId, razorpay_payment_id: payId, razorpay_signature: sign(SECRET, `${a.razorpayOrderId}|${payId}`), method: 'upi' });
+    check('valid signature accepted', ok.status, 200);
+    check('  case now Awaiting Review', ok.body.status, 'Awaiting Review');
+    const paid = await prisma.secondOpinion.findUnique({ where: { id: a.id } });
+    const days = Math.round((new Date(paid.dueAt) - new Date(paid.paidAt)) / 86400000);
+    check('  due in 5 working days (5-7 calendar days)', days >= 5 && days <= 7, true);
+    check('  due date not on a weekend', [0, 6].includes(new Date(paid.dueAt).getDay()), false);
+    check('  amount ₹7,999', paid.amount, 7999);
+    const inv = await prisma.invoice.findMany({ where: { caseId: a.id } });
+    check('  one Paid invoice', inv.map((i) => [i.status, i.amount, i.method]), [['Paid', 7999, 'UPI']]);
+    check('  reports released to the desk', (await prisma.report.findFirst({ where: { caseId: a.id } })).status, 'Pending Review');
+    const twice = await call('POST', `/payments/cases/${a.id}/verify`, tok, { razorpay_order_id: a.razorpayOrderId, razorpay_payment_id: payId, razorpay_signature: sign(SECRET, `${a.razorpayOrderId}|${payId}`) });
+    check('verifying again is harmless', twice.status, 200);
+
+    console.log('\n--- webhook ---');
+    const evt = (orderId, pay) => JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: pay, order_id: orderId, method: 'card', amount: 799900 } } } });
+    const body = evt(w.razorpayOrderId, `pay_W${stamp}`);
+    check('unsigned webhook rejected', (await call('POST', '/payments/webhook', null, body, { 'x-razorpay-signature': 'nope' })).status, 400);
+    const hook = await call('POST', '/payments/webhook', null, body, { 'x-razorpay-signature': sign(WH, body) });
+    check('signed webhook marks the case paid', [hook.status, hook.body.already], [200, false]);
+    const again = await call('POST', '/payments/webhook', null, body, { 'x-razorpay-signature': sign(WH, body) });
+    check('  repeated webhook is idempotent', again.body.already, true);
+    check('  still one invoice', await prisma.invoice.count({ where: { caseId: w.id } }), 1);
+    check('  method recorded as Card', (await prisma.invoice.findFirst({ where: { caseId: w.id } })).method, 'Card');
+    const late = evt(a.razorpayOrderId, payId);
+    const dup = await call('POST', '/payments/webhook', null, late, { 'x-razorpay-signature': sign(WH, late) });
+    check('webhook after verify does not double-charge', [dup.body.already, await prisma.invoice.count({ where: { caseId: a.id } })], [true, 1]);
+  } catch (e) {
+    fail++; console.log('FAIL  threw:', e.message);
+  } finally {
+    const ids = [a.id, w.id, d.id];
+    await prisma.invoice.deleteMany({ where: { caseId: { in: ids } } });
+    await prisma.report.deleteMany({ where: { caseId: { in: ids } } });
+    await prisma.notification.deleteMany({ where: { recipient: uhid } });
+    await prisma.secondOpinion.deleteMany({ where: { id: { in: ids } } });
+    await prisma.patient.delete({ where: { id: patient.id } });
+    await prisma.$disconnect();
+    console.log(`\n${pass} passed, ${fail} failed`);
+    process.exit(fail ? 1 : 0);
+  }
+})();

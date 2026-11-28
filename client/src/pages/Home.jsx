@@ -1,58 +1,210 @@
-import { useEffect, useRef, useState } from 'react';
+// Home — built like the leading second-opinion sites, per the patient-journey reference:
+// hero -> who it is for -> what we review -> what the report answers -> how it works ->
+// who reviews -> free question -> FAQ. One service, one button everywhere: Get a Second Opinion.
+// No price here; the price shows on the Second Opinion page, before the form.
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import Footer from '../components/Footer.jsx';
-import LeadPopup from '../components/LeadPopup.jsx';
-import Carousel from '../components/Carousel.jsx';
-import { useAuth } from '../context/AuthContext.jsx';
+import { WhatsAppButton, MobileCta, SO_PATH } from '../components/JourneyBits.jsx';
 import { useLang } from '../i18n.jsx';
 import { api } from '../api.js';
-import { ServiceIcon } from '../lib/icons.jsx';
-import { FALLBACK_DOCS, docPhoto } from './Oncologists.jsx';
+import { Ic } from '../lib/journey.jsx';
 
 const I = {
   cloud: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4m0 0-4 4m4-4 4 4" /><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg>,
   clipboard: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9 4V3h6v1" /><path d="M9 10h6M9 14h4" /></svg>,
   shield: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z" /><path d="m9 12 2 2 4-4" /></svg>,
-  globe: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.5 3.8 5.7 3.8 9S14.5 18.5 12 21C9.5 18.5 8.2 15.3 8.2 12S9.5 5.5 12 3Z" /></svg>,
+  doc: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H6v18h12V7z" /><path d="M14 3v4h4" /><path d="M9 13h6" /><path d="M9 17h4" /></svg>,
   experts: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3" /><path d="M3 20c0-3.3 2.7-5.5 6-5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M13.5 20c.4-2.6 2-4 3.5-4s3.1 1.4 3.5 4" /></svg>,
-  clock: <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>,
-  cases: <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="8" cy="9" r="3" /><path d="M2 20c0-3.3 2.7-5 6-5s6 1.7 6 5" /><circle cx="17" cy="10" r="2.4" /><path d="M14.5 20c.3-2.4 1.7-3.6 2.9-3.6" /></svg>,
-  doctor: <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="3.2" /><path d="M6 21c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" /><path d="M12 10.2v3" /></svg>,
-  heartcheck: <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10Z" /><path d="m9.5 11 1.8 1.8L15 9" /></svg>,
 };
+const WHEN_ICONS = [Ic.shield, Ic.q, Ic.chat, Ic.clip, Ic.clock, Ic.user];
+const list = (v) => (Array.isArray(v) ? v : []);
 
-const STATS = [
-  { icon: I.globe, num: '20+', key: 'countries' },
-  { icon: I.cases, num: '50,000+', key: 'cases' },
-  { icon: I.doctor, num: '100+', key: 'experts' },
-  { icon: I.heartcheck, num: '98%', key: 'satisfaction' },
-  { icon: I.clock, num: '24–48 Hrs', key: 'delivery' },
-];
-const WHY = [I.experts, I.shield, I.clock, I.shield, I.doctor, I.globe];
-const STEPS = ['1', '2', '3'];
+function AskUs() {
+  const { t } = useLang();
+  const [q, setQ] = useState('');
+  const [phone, setPhone] = useState('');
+  const [sent, setSent] = useState(false);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async (e) => {
+    e.preventDefault(); setErr('');
+    if (q.trim().length < 10) { setErr('Please write your question (a sentence is enough).'); return; }
+    if (!/^[6-9]\d{9}$/.test(phone)) { setErr('Enter a 10-digit Indian WhatsApp number.'); return; }
+    setBusy(true);
+    try { await api('/contact/ask', { method: 'POST', auth: false, body: JSON.stringify({ question: q, phone }) }); setSent(true); }
+    catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="hm-ask" id="ask">
+      <div className="pj-stack-s" style={{ maxWidth: 440 }}>
+        <strong style={{ fontSize: 22, lineHeight: 1.3 }}>{t('so.askTitle')}</strong>
+        <p style={{ margin: 0 }}>{t('so.askSub')}</p>
+      </div>
+      {sent ? (
+        <div className="pj-card pj-stack-s hm-ask-card" role="status"><strong>{t('so.askSent')}</strong><span className="pj-soft">{t('so.askSentSub')}</span></div>
+      ) : (
+        <form className="pj-card pj-stack hm-ask-card" onSubmit={send} noValidate>
+          <div className="pj-field"><label htmlFor="ask-q">{t('so.askQ')}</label>
+            <textarea id="ask-q" className="pj-textarea" style={{ minHeight: 96 }} maxLength={300} placeholder={t('so.askQph')} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="pj-field"><label htmlFor="ask-p">{t('so.askPhone')}</label>
+            <div className="pj-prefix"><span>+91</span><input id="ask-p" className="pj-input" type="tel" inputMode="numeric" maxLength={10} autoComplete="tel-national" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} /></div></div>
+          {err && <span className="pj-err" role="alert">{err}</span>}
+          <button className="pj-btn primary block" disabled={busy}>{busy ? 'Sending…' : t('so.askSend')}</button>
+        </form>
+      )}
+    </div>
+  );
+}
 
-/* PLACEHOLDER affiliation logos — swap the marks/names for real institution logos when available. */
-const PARTNERS = [
-  { name: 'Apex Cancer Institute', mark: 'ACI' },
-  { name: 'Meditrust Hospital', mark: 'MT' },
-  { name: 'Sunrise Oncology', mark: 'SO' },
-  { name: 'National Cancer Grid', mark: 'NCG' },
-  { name: 'CarePlus Network', mark: 'C+' },
-  { name: 'HealthBridge', mark: 'HB' },
-];
+export default function Home() {
+  const { t } = useLang();
 
-/* PLACEHOLDER testimonials — replace with real, consented patient stories once collected. */
-const TESTIMONIALS = [
-  { name: 'Ritu Agarwal', city: 'Kolkata, West Bengal', condition: 'Breast Cancer', rating: 5, photo: '/avatar-1.jpg',
-    quote: "The second opinion gave us the confidence to adjust the treatment. Every option was explained in plain, caring language." },
-  { name: 'Suresh Iyer', city: 'Pune, Maharashtra', condition: 'Colon Cancer', rating: 5, photo: '/avatar-2.jpg',
-    quote: 'Within two days I had a clear plan from a specialist — without travelling to another city. Truly reassuring.' },
-  { name: 'Meena Reddy', city: 'Hyderabad, Telangana', condition: 'Lymphoma', rating: 5, photo: '/avatar-3.jpg',
-    quote: "Compassionate, thorough and fast. It felt like the experts genuinely cared about my father's recovery." },
-];
+  return (
+    <>
+      <Header active="home" />
 
-const starRow = (r = 5) => '★★★★★'.slice(0, Math.round(r)) + '☆☆☆☆☆'.slice(0, 5 - Math.round(r));
+      {/* HERO — full-bleed photo background */}
+      <section className="hero" id="home">
+        <div className="hero-bg-photo" aria-hidden="true">
+          <picture>
+            <source media="(max-width:900px)" srcSet="/hero-mobile.jpg" />
+            <img src="/hero.png" alt="" />
+          </picture>
+        </div>
+        <div className="hero-overlay" aria-hidden="true" />
+        <div className="container hero-container">
+          <div className="hero-copy">
+            <p className="hero-eyebrow"><span className="eyebrow-line" /> {t('so.eyebrow')}</p>
+            <h1>{t('so.h1a')}<br /><span className="accent">{t('so.h1b')}</span></h1>
+            <p className="hero-sub">{t('so.sub')}</p>
+            <div className="hero-actions">
+              <Link className="btn btn-primary btn-stacked" to={SO_PATH}>
+                <span className="btn-ico">{I.cloud}</span>
+                <span className="btn-lines"><strong>{t('so.cta')}</strong><em>{t('so.ctaSub')}</em></span>
+              </Link>
+              <a className="btn btn-outline btn-stacked" href="#how">
+                <span className="btn-ico">{I.clipboard}</span>
+                <span className="btn-lines"><strong>{t('so.how')}</strong><em>{t('so.howSub')}</em></span>
+              </a>
+            </div>
+            <div className="hero-trust">
+              <span className="trust-item"><span className="ti-ico">{I.experts}</span><span className="ti-label">{t('so.trust1')}</span></span>
+              <span className="trust-item"><span className="ti-ico">{I.doc}</span><span className="ti-label">{t('so.trust2')}</span></span>
+              <span className="trust-item"><span className="ti-ico">{I.shield}</span><span className="ti-label">{t('so.trust3')}</span></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* WHO IT IS FOR */}
+      <section className="hm-section hm-band" id="who">
+        <div className="pj-wrap">
+          <div className="hm-head"><h2>{t('so.whenTitle')}</h2><span className="section-underline" /><p>{t('so.whenSub')}</p></div>
+          <div className="hm-grid3">
+            {list(t('so.when')).map(([title, body], i) => (
+              <div className="pj-card pj-stack-s" key={title}>
+                <span className="pj-icon-round">{WHEN_ICONS[i]}</span>
+                <strong style={{ fontSize: 18 }}>{title}</strong>
+                <span className="pj-soft pj-small">{body}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* WHAT WE REVIEW */}
+      <section className="hm-section">
+        <div className="pj-wrap hm-split">
+          <div className="pj-stack-s"><span className="pj-eyebrow">{t('so.reviewEyebrow')}</span><h2 className="hm-h2">{t('so.reviewTitle')}</h2><p className="pj-soft" style={{ margin: 0 }}>{t('so.reviewSub')}</p></div>
+          <ul className="pj-doctypes" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {list(t('so.reviewed')).map(([title, body]) => (
+              <li className="pj-doctype" key={title} style={{ background: '#fff', alignItems: 'flex-start' }}>
+                <span className="pj-stack-s" style={{ gap: 2 }}><strong>{title}</strong><span className="pj-soft pj-small">{body}</span></span>
+                <span style={{ color: 'var(--teal)', width: 20, flex: 'none' }}>{Ic.doc}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* WHAT YOUR REPORT ANSWERS */}
+      <section className="hm-section hm-band">
+        <div className="pj-wrap hm-split">
+          <div className="pj-stack" style={{ gap: 22 }}>
+            <span className="pj-eyebrow">{t('so.answersEyebrow')}</span>
+            <h2 className="hm-h2">{t('so.answersTitle')}</h2>
+            <ol className="pj-stack" style={{ listStyle: 'none', margin: 0, padding: 0, gap: 18 }}>
+              {list(t('so.answers')).map(([title, body], i) => (
+                <li className="pj-row" key={title} style={{ flexWrap: 'nowrap', alignItems: 'flex-start', gap: 14 }}>
+                  <span className="hm-num">{i + 1}</span>
+                  <span className="pj-stack-s" style={{ gap: 2 }}><strong style={{ fontSize: 18 }}>{title}</strong><span className="pj-soft">{body}</span></span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="pj-card lift pj-stack hm-peek" aria-label="Report preview, sample layout">
+            <div className="pj-row pj-between"><strong>{t('so.sampleReport')}</strong><span className="pj-sample">{t('so.sampleLayout')}</span></div>
+            <div className="hm-line" style={{ width: '70%' }} /><div className="hm-line" /><div className="hm-line" style={{ width: '85%' }} />
+            <strong className="pj-small">{t('so.sampleDiag')}</strong><div className="hm-line" /><div className="hm-line" style={{ width: '60%' }} />
+            <strong className="pj-small">{t('so.samplePlan')}</strong><div className="hm-line" /><div className="hm-line" style={{ width: '78%' }} />
+            <strong className="pj-small">{t('so.sampleOptions')}</strong><div className="hm-line" style={{ width: '90%' }} />
+            <div className="pj-row" style={{ color: 'var(--teal)' }}><span style={{ width: 22 }}>{Ic.user}</span><span className="pj-small pj-soft">{t('so.sampleSign')}</span></div>
+          </div>
+        </div>
+      </section>
+
+      {/* HOW IT WORKS */}
+      <section className="hm-section" id="how">
+        <div className="pj-wrap">
+          <div className="hm-head"><h2>{t('so.howTitle')}</h2><span className="section-underline" /><p>{t('so.howLead')}</p></div>
+          <ol className="hm-grid2" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {list(t('so.steps')).map(([title, body], i) => (
+              <li className="pj-card pj-stack-s" key={title}><span className="hm-num">{i + 1}</span><strong style={{ fontSize: 19 }}>{title}</strong><span className="pj-soft">{body}</span></li>
+            ))}
+          </ol>
+          <div className="pj-row" style={{ justifyContent: 'center', marginTop: 28 }}><Link className="pj-btn primary" to={SO_PATH}>{t('so.cta')}</Link></div>
+        </div>
+      </section>
+
+      {/* WHO REVIEWS */}
+      <section className="hm-section hm-band">
+        <div className="pj-wrap hm-split">
+          <div className="pj-stack-s">
+            <span className="pj-eyebrow">{t('so.whoEyebrow')}</span>
+            <h2 className="hm-h2">{t('so.whoTitle')}</h2>
+            <p className="pj-soft" style={{ margin: 0 }}>{t('so.whoSub')}</p>
+            <Link to="/oncologists" style={{ fontWeight: 700, color: 'var(--teal-dark)', padding: '10px 0' }}>{t('so.meet')} →</Link>
+          </div>
+          <div className="pj-stack-s">
+            <span className="pj-label">{t('so.cancersLabel')}</span>
+            <div className="pj-row" style={{ gap: 8 }}>{list(t('so.cancers')).map((c) => <span className="pj-tag" key={c}>{c}</span>)}</div>
+          </div>
+        </div>
+      </section>
+
+      {/* FREE QUESTION + FAQ */}
+      <section className="hm-section">
+        <div className="pj-wrap pj-stack" style={{ gap: 40 }}>
+          <AskUs />
+          <div className="hm-split" id="faq">
+            <div className="pj-stack-s"><h2 className="hm-h2">{t('so.faqTitle')}</h2><span className="section-underline" /></div>
+            <div className="hm-faq">
+              {list(t('so.faq')).map(([q, a], i) => (
+                <details key={q} open={i === 0}><summary>{q}</summary><p>{a}</p></details>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <Footer />
+      <MobileCta />
+      <WhatsAppButton />
+    </>
+  );
+}
 
 /* Shown when the API has no services yet (or is unreachable) — mirrors the seeded catalogue. */
 export const FALLBACK_SERVICES = [
@@ -67,255 +219,3 @@ export const FALLBACK_SERVICES = [
   { id: 9, title: 'Nationwide Patient Assistance', icon: 'globe', price: 4999, description: 'Complete support for patients across the country.' },
   { id: 10, title: 'Dedicated Care Manager', icon: 'manager', price: 9999, priceUnit: '/month', description: 'A personal care manager for complete, ongoing support.' },
 ];
-
-export default function Home() {
-  const { requestUpload } = useAuth();
-  const { t } = useLang();
-  const [services, setServices] = useState(FALLBACK_SERVICES);
-  const [experts, setExperts] = useState(FALLBACK_DOCS);
-  const stepsRef = useRef(null);
-
-  useEffect(() => { api('/services', { auth: false }).then((d) => { if (Array.isArray(d)) setServices(d); }).catch(() => {}); }, []);
-  useEffect(() => { api('/oncologists', { auth: false }).then((d) => { if (Array.isArray(d) && d.length) setExperts(d); }).catch(() => {}); }, []);
-
-  // Carousel: featured doctors first, then the rest.
-  const carouselExperts = [...experts].sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
-
-  // Reveal the "How It Works" steps as they scroll into view (desktop + mobile).
-  // Arm the hidden state only when we can observe — otherwise the steps stay visible.
-  useEffect(() => {
-    const el = stepsRef.current;
-    if (!el || !('IntersectionObserver' in window)) return;
-    el.classList.add('will-reveal');
-    const io = new IntersectionObserver((entries) => {
-      // Toggle (not once): replay the reveal each time the section scrolls back into view.
-      entries.forEach((e) => el.classList.toggle('in-view', e.isIntersecting));
-    }, { threshold: 0.2 });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
-  return (
-    <>
-      <Header active="home" />
-
-      {/* HERO — full-bleed photo background */}
-      <section className="hero" id="home">
-        <div className="hero-bg-photo" aria-hidden="true">
-          <picture>
-            {/* portrait doctor image on phones/tablets; the wide photo on desktop */}
-            <source media="(max-width:900px)" srcSet="/hero-mobile.jpg" />
-            <img src="/hero.png" alt="" />
-          </picture>
-        </div>
-        <div className="hero-overlay" aria-hidden="true" />
-
-        <div className="container hero-container">
-          <div className="hero-copy">
-            <p className="hero-eyebrow"><span className="eyebrow-line" /> {t('hero.eyebrow')}</p>
-            <h1>{t('hero.h1a')}<br /><span className="accent">{t('hero.h1b')}</span></h1>
-            <p className="hero-sub">{t('hero.sub')}</p>
-
-            <div className="hero-actions">
-              <Link className="btn btn-primary btn-stacked" to="/upload-reports">
-                <span className="btn-ico">{I.cloud}</span>
-                <span className="btn-lines"><strong>{t('hero.getStarted')}</strong><em>{t('hero.uploadReport')}</em></span>
-              </Link>
-              <Link className="btn btn-outline btn-stacked" to="/contact">
-                <span className="btn-ico">{I.clipboard}</span>
-                <span className="btn-lines"><strong>{t('hero.book')}</strong><em>{t('hero.talk')}</em></span>
-              </Link>
-            </div>
-
-            <div className="hero-trust">
-              <span className="trust-item"><span className="ti-ico">{I.shield}</span><span className="ti-label">{t('hero.trust1')}</span></span>
-              <span className="trust-item"><span className="ti-ico">{I.globe}</span><span className="ti-label">{t('hero.trust2')}</span></span>
-              <span className="trust-item"><span className="ti-ico">{I.experts}</span><span className="ti-label">{t('hero.trust3')}</span></span>
-            </div>
-          </div>
-        </div>
-
-        {/* Trust card hidden for now — flip `false` to `true` to bring it back */}
-        {false && (
-        <div className="hero-trust-wrap">
-          <div className="container hero-trust-row">
-            <div className="trust-card">
-              <div className="trust-avatars" aria-hidden="true">
-                {['/avatar-1.jpg', '/avatar-2.jpg', '/avatar-3.jpg', '/avatar-4.jpg', '/avatar-5.jpg'].map((src, i) => (
-                  <span className="tavatar" key={i}><img src={src} alt="" loading="lazy" /></span>
-                ))}
-              </div>
-              <div className="trust-card-text">
-                <div className="stars">★★★★★</div>
-                <p><strong>Trusted by 50,000+</strong><span>Happy Cancer Patients</span></p>
-              </div>
-            </div>
-          </div>
-        </div>
-        )}
-      </section>
-
-      {/* AFFILIATIONS — hidden for now. Only enable once real, VERIFIED institution
-          affiliations exist; showing unverified logos could misrepresent the doctors.
-          Flip `false` to `true` (and swap PARTNERS for real logos) to bring it back. */}
-      {false && (
-      <section className="partners" aria-label="Affiliations">
-        <div className="container">
-          <p className="partners-title">{t('partners.title')}</p>
-          <div className="partners-row">
-            {PARTNERS.map((p) => (
-              <span className="partner-logo" key={p.name} title={p.name}>
-                <span className="partner-mark" aria-hidden="true">{p.mark}</span>
-                <span className="partner-name">{p.name}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      </section>
-      )}
-
-      {/* STATS BAR — hidden for now; flip `false` to `true` to bring it back */}
-      {false && (
-      <section className="stats-bar">
-        <div className="container stats-grid">
-          {STATS.map((s) => (
-            <div className="stat" key={s.key}>
-              <span className="stat-icon">{s.icon}</span>
-              <div className="stat-body">
-                <strong>{s.num}</strong>
-                <span className="stat-label">{t(`stats.${s.key}`)}</span>
-                <em>{t(`stats.${s.key}D`)}</em>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-      )}
-
-      {/* WHY CHOOSE */}
-      <section className="why-choose" id="why-choose">
-        <div className="container">
-          <div className="section-head"><h2>{t('why.title')}</h2><span className="section-underline" /></div>
-          <div className="why-grid">
-            {WHY.map((icon, i) => (
-              <article className="why-card" key={i}>
-                <span className="why-icon">{icon}</span>
-                <h3>{t(`why.t${i + 1}`)}</h3>
-                <p>{t(`why.d${i + 1}`)}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* SERVICES */}
-      <section className="services" id="services">
-        <div className="container">
-          <div className="section-head"><h2>{t('services.title')}</h2><span className="section-underline" /></div>
-          <Carousel className="svc-carousel" label="services">
-            {services.map((s) => (
-              <article className="service-card" key={s.id}>
-                {s.featured && <span className="doc-badge">Popular</span>}
-                <span className="service-icon"><ServiceIcon k={s.icon} /></span>
-                <h3>{s.title}</h3>
-                <p>{s.description}</p>
-                <a className="service-link" href={`/services/${s.id}`}>{t('services.viewDetails')} &rarr;</a>
-              </article>
-            ))}
-          </Carousel>
-          <div className="services-cta">
-            <div className="cta-left">
-              <span className="cta-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.6-.8L3 21l1.8-5.9A8.38 8.38 0 0 1 4 11.5 8.5 8.5 0 0 1 12.5 3 8.38 8.38 0 0 1 21 11.5Z" /><path d="M8.5 12h7M8.5 9h4" /></svg>
-              </span>
-              <div><strong>{t('services.ctaTitle')}</strong><span>{t('services.ctaSub')}</span></div>
-            </div>
-            <Link to="/contact" className="btn btn-primary">{t('services.ctaBtn')}</Link>
-          </div>
-        </div>
-      </section>
-
-      {/* HOW IT WORKS */}
-      <section className="how-light" id="how">
-        <div className="container">
-          <div className="section-head"><h2>{t('how.title')}</h2><span className="section-underline" /></div>
-          <div className="steps-light" ref={stepsRef}>
-            {STEPS.map((n, i) => (
-              <div className="step-light" key={n}>
-                <span className="step-num">{n}</span>
-                <h4>{t(`how.t${i + 1}`)}</h4>
-                <p>{t(`how.d${i + 1}`)}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* FEATURED EXPERTS — pulled from the live oncologist roster (falls back to samples) */}
-      <section className="home-experts" id="experts">
-        <div className="container">
-          <div className="section-head">
-            <p className="section-eyebrow">{t('experts.eyebrow')}</p>
-            <h2>{t('experts.title')}</h2>
-            <span className="section-underline" />
-            <p className="section-sub">{t('experts.sub')}</p>
-          </div>
-          <Carousel label="experts">
-            {carouselExperts.map((d) => (
-              <article className="ecard" key={d.id}>
-                <div className="ecard-photo">
-                  <img src={docPhoto(d)} alt={d.name} loading="lazy" />
-                  {d.featured && <span className="ecard-badge">{t('detail.featured')}</span>}
-                </div>
-                <div className="ecard-body">
-                  <h3 className="ecard-name"><Link to={`/oncologists/${d.id}`}>{d.name}</Link></h3>
-                  <p className="ecard-spec">{d.specialty}</p>
-                  <p className="ecard-place">{[d.hospital, d.city].filter(Boolean).join(' · ')}</p>
-                  <div className="ecard-meta">
-                    <span>{d.experience}+ {t('detail.yrsExp')}</span>
-                    {d.rating && <span className="ecard-stars" title={`${d.rating} / 5`}>{starRow(d.rating)}</span>}
-                  </div>
-                  <Link className="ecard-cta" to={`/oncologists/${d.id}`}>{t('detail.viewProfile')} &rarr;</Link>
-                </div>
-              </article>
-            ))}
-          </Carousel>
-          <div className="fexp-all">
-            <Link className="btn btn-outline" to="/oncologists">{t('experts.viewAll')} &rarr;</Link>
-          </div>
-        </div>
-      </section>
-
-      {/* TESTIMONIALS — placeholder patient stories; replace with real, consented ones */}
-      <section className="reviews" id="reviews">
-        <div className="container">
-          <div className="section-head">
-            <p className="section-eyebrow">{t('reviews.eyebrow')}</p>
-            <h2>{t('reviews.title')}</h2>
-            <span className="section-underline" />
-            <p className="section-sub">{t('reviews.sub')}</p>
-          </div>
-          <Carousel className="reviews-carousel" label="stories" interval={6000}>
-            {TESTIMONIALS.map((r) => (
-              <figure className="review-card" key={r.name}>
-                <span className="review-quotemark" aria-hidden="true">&ldquo;</span>
-                <div className="review-stars" aria-label={`${r.rating} out of 5`}>{starRow(r.rating)}</div>
-                <blockquote className="review-quote">{r.quote}</blockquote>
-                <figcaption className="review-person">
-                  <img className="review-photo" src={r.photo} alt="" loading="lazy" />
-                  <span className="review-id">
-                    <strong>{r.name}</strong>
-                    <span className="review-meta">{r.condition} · {r.city}</span>
-                  </span>
-                </figcaption>
-              </figure>
-            ))}
-          </Carousel>
-        </div>
-      </section>
-
-      <Footer />
-      <LeadPopup />
-    </>
-  );
-}

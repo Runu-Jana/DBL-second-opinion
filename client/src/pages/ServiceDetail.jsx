@@ -2,17 +2,24 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import Footer from '../components/Footer.jsx';
-import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../api.js';
 import { useLang } from '../i18n.jsx';
 import Seo from '../components/Seo.jsx';
 import { ServiceIcon } from '../lib/icons.jsx';
 import { FALLBACK_SERVICES } from './Home.jsx';
+import SecondOpinionPage from './SecondOpinionPage.jsx';
+import { SO_PATH } from '../components/JourneyBits.jsx';
 
 export default function ServiceDetail() {
   const { id } = useParams();
+  // The one service on sale has its own page (price, who it is for, what to keep ready).
+  if (id === 'second-opinion') return <SecondOpinionPage />;
+  return <OtherService id={id} />;
+}
+
+// Every other service keeps the generic page; its button leads to the Second Opinion.
+function OtherService({ id }) {
   const { t } = useLang();
-  const { requestUpload } = useAuth();
   const [s, setS] = useState(null);
   const [error, setError] = useState(false);
 
@@ -65,7 +72,7 @@ export default function ServiceDetail() {
                 </div>
                 <aside className="svc-buy">
                   <h3 className="svc-buy-head">Ready to get expert guidance?</h3>
-                  <button className="btn btn-primary btn-block" onClick={requestUpload}>{t('detail.getStarted')}</button>
+                  <Link className="btn btn-primary btn-block" to={SO_PATH}>{t('detail.getStarted')}</Link>
                   <Link className="btn btn-outline btn-block" to="/contact">{t('detail.talkToCare')}</Link>
                   <p className="svc-note">{t('detail.svcNote')}</p>
                 </aside>

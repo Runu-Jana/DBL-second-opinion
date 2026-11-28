@@ -15,6 +15,7 @@ const { logActivity } = require('../lib/audit');
 const { notifyPatient, notifyDoctor } = require('../lib/notify');
 const { analyzeReport, configured: aiConfigured } = require('../lib/reportAI');
 const { CATEGORIES, splitCategories } = require('../lib/categories');
+const { LIVE_CASE } = require('../lib/caseProgress');
 
 const router = express.Router();
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -25,17 +26,20 @@ const sameName = (a, b) => String(a || '').toLowerCase() === String(b || '').toL
 
 // Documents belong to a patient by uhid where we have one, and by name for older rows created
 // before uploads started linking properly.
-const docsWhere = (patient) => (patient.uhid
+// Files in a case the patient has not paid for yet are status 'Draft' and stay off the desk.
+const docsWhere = (patient) => ({ AND: [{ status: { not: 'Draft' } }, patient.uhid
   ? { OR: [{ patientUhid: patient.uhid }, { patientName: { equals: patient.name, mode: 'insensitive' } }] }
-  : { patientName: { equals: patient.name, mode: 'insensitive' } });
+  : { patientName: { equals: patient.name, mode: 'insensitive' } }] });
 
-const caseWhere = (patient) => (patient.uhid
+// A patient can now have several cases; staff always work the latest one that has been paid for
+// (or came in through the old free upload). Drafts and unpaid cases never reach the desk.
+const caseWhere = (patient) => ({ AND: [LIVE_CASE, patient.uhid
   ? { patientUhid: patient.uhid }
-  : { patientName: { equals: patient.name, mode: 'insensitive' } });
+  : { patientName: { equals: patient.name, mode: 'insensitive' } }] });
 
 // A case row may not exist the first time a counsellor works a folder.
 async function upsertCase(patient, data) {
-  const existing = await prisma.secondOpinion.findFirst({ where: caseWhere(patient) });
+  const existing = await prisma.secondOpinion.findFirst({ where: caseWhere(patient), orderBy: [{ createdAt: 'desc' }] });
   if (existing) return prisma.secondOpinion.update({ where: { id: existing.id }, data });
   return prisma.secondOpinion.create({
     data: {
@@ -87,7 +91,7 @@ router.get('/folders', requireCounsellor, async (req, res) => {
     const patients = await prisma.patient.findMany({ where, orderBy: [{ updatedAt: 'desc' }], take: 200 });
 
     // One pass over reports and cases, rather than two queries per patient.
-    const [reports, cases] = await Promise.all([prisma.report.findMany(), prisma.secondOpinion.findMany()]);
+    const [reports, cases] = await Promise.all([prisma.report.findMany({ where: { status: { not: 'Draft' } } }), prisma.secondOpinion.findMany({ where: LIVE_CASE, orderBy: [{ createdAt: 'desc' }] })]);
     const folders = patients.map((p) => {
       const mine = reports.filter((r) => (p.uhid && r.patientUhid === p.uhid) || sameName(r.patientName, p.name));
       const kase = cases.find((c) => (p.uhid && c.patientUhid === p.uhid) || sameName(c.patientName, p.name)) || null;
@@ -105,6 +109,10 @@ router.get('/folders', requireCounsellor, async (req, res) => {
         assignedDoctor: (kase && kase.expert) || (mine.find((r) => r.doctor) || {}).doctor || null,
         hasReport: !!(kase && kase.counsellorReport),
         caseStatus: kase ? kase.status : null,
+        caseNo: kase ? kase.caseNo : null,
+        dueAt: kase ? kase.dueAt : null,
+        late: !!(kase && kase.dueAt && kase.status !== 'Delivered' && new Date(kase.dueAt) < new Date()),
+        actionNeeded: kase ? kase.actionNeeded : null,
       };
     });
     res.json(folders);
@@ -118,7 +126,7 @@ router.get('/folders/:id', requireCounsellor, async (req, res) => {
     if (!patient) return res.status(404).json({ error: 'Patient not found.' });
     const [documents, kase, staff] = await Promise.all([
       prisma.report.findMany({ where: docsWhere(patient), orderBy: [{ createdAt: 'desc' }] }),
-      prisma.secondOpinion.findFirst({ where: caseWhere(patient) }),
+      prisma.secondOpinion.findFirst({ where: caseWhere(patient), orderBy: [{ createdAt: 'desc' }] }),
       prisma.staff.findMany({ where: { status: 'Active', password: { not: null } } }),
     ]);
     res.json({
@@ -212,7 +220,7 @@ router.post('/folders/:id/assign', requireCounsellor, async (req, res) => {
     if (!staff) return res.status(400).json({ error: 'That specialist is not an active staff member.' });
 
     // The report is the point of this stage, so it has to exist before the case moves on.
-    const kase = await prisma.secondOpinion.findFirst({ where: caseWhere(patient) });
+    const kase = await prisma.secondOpinion.findFirst({ where: caseWhere(patient), orderBy: [{ createdAt: 'desc' }] });
     if (!kase || !kase.counsellorReport) {
       return res.status(400).json({ error: 'Write and save your case report before assigning a doctor — it is what the specialist receives.' });
     }
@@ -266,6 +274,65 @@ router.post('/folders/:id/assign', requireCounsellor, async (req, res) => {
     }
     res.json({ ok: true, case: updated });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not assign the specialist.' }); }
+});
+
+// ---- POST /api/counsellor/folders/:id/checked — "the reports are complete" ------------------
+// Moves the patient's tracker to step 2 ("Reports checked by DBL").
+router.post('/folders/:id/checked', requireCounsellor, async (req, res) => {
+  try {
+    const patient = await prisma.patient.findUnique({ where: { id: +req.params.id } });
+    if (!patient) return res.status(404).json({ error: 'Patient not found.' });
+    const kase = await prisma.secondOpinion.findFirst({ where: caseWhere(patient), orderBy: [{ createdAt: 'desc' }] });
+    if (!kase) return res.status(404).json({ error: 'This patient has no open case.' });
+    const updated = await prisma.secondOpinion.update({ where: { id: kase.id }, data: { checkedAt: kase.checkedAt || new Date(), actionNeeded: null, counsellor: kase.counsellor || req.counsellor.name } });
+    await notifyPatient(patient.uhid, { kind: 'case', title: 'Your reports have been checked', body: 'Everything we need is here. Next, a specialist is assigned to your case.', link: `/dashboard/cases/${kase.id}` });
+    logActivity(req, { kind: 'activity', actor: req.counsellor.name, action: 'Marked reports checked', target: kase.caseNo || patient.uhid, category: 'Case' });
+    res.json({ ok: true, case: updated });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not update the case.' }); }
+});
+
+// ---- POST /api/counsellor/folders/:id/request { text } — ask the patient for something -------
+// Shows "Action needed" on the patient's dashboard until they upload (or the counsellor clears it
+// by sending an empty text).
+router.post('/folders/:id/request', requireCounsellor, async (req, res) => {
+  try {
+    const patient = await prisma.patient.findUnique({ where: { id: +req.params.id } });
+    if (!patient) return res.status(404).json({ error: 'Patient not found.' });
+    const kase = await prisma.secondOpinion.findFirst({ where: caseWhere(patient), orderBy: [{ createdAt: 'desc' }] });
+    if (!kase) return res.status(404).json({ error: 'This patient has no open case.' });
+    const text = str(req.body && req.body.text).slice(0, 500);
+    const updated = await prisma.secondOpinion.update({ where: { id: kase.id }, data: { actionNeeded: text || null } });
+    if (text) {
+      await prisma.message.create({ data: { patientUhid: patient.uhid, patientName: kase.patientName, caseId: kase.id, sender: 'care', author: req.counsellor.name, body: text, readByCare: true, readByPatient: false } });
+      await notifyPatient(patient.uhid, { kind: 'case', title: 'Action needed on your case', body: text.slice(0, 160), link: `/dashboard/cases/${kase.id}` });
+    }
+    logActivity(req, { kind: 'activity', actor: req.counsellor.name, action: text ? 'Asked patient for a document' : 'Cleared request to patient', target: kase.caseNo || patient.uhid, category: 'Case' });
+    res.json({ ok: true, case: updated });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not send the request.' }); }
+});
+
+// ---- Messages with the patient (counsellors can now answer them too) ----------------------
+router.get('/folders/:id/messages', requireCounsellor, async (req, res) => {
+  try {
+    const patient = await prisma.patient.findUnique({ where: { id: +req.params.id } });
+    if (!patient || !patient.uhid) return res.status(404).json({ error: 'Patient not found.' });
+    const list = await prisma.message.findMany({ where: { patientUhid: patient.uhid }, orderBy: [{ createdAt: 'asc' }] });
+    await prisma.message.updateMany({ where: { patientUhid: patient.uhid, sender: 'patient', readByCare: false }, data: { readByCare: true } });
+    res.json(list);
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load messages.' }); }
+});
+
+router.post('/folders/:id/messages', requireCounsellor, async (req, res) => {
+  try {
+    const patient = await prisma.patient.findUnique({ where: { id: +req.params.id } });
+    if (!patient || !patient.uhid) return res.status(404).json({ error: 'Patient not found.' });
+    const body = str(req.body && req.body.text).slice(0, 2000);
+    if (!body) return res.status(400).json({ error: 'Please write a message.' });
+    const kase = await prisma.secondOpinion.findFirst({ where: caseWhere(patient), orderBy: [{ createdAt: 'desc' }] });
+    const m = await prisma.message.create({ data: { patientUhid: patient.uhid, patientName: patient.name, caseId: kase ? kase.id : null, sender: 'care', author: req.counsellor.name, body, readByCare: true, readByPatient: false } });
+    await notifyPatient(patient.uhid, { kind: 'message', title: 'New message from the DBL care team', body: body.slice(0, 140), link: kase ? `/dashboard/cases/${kase.id}?tab=messages` : '/dashboard/messages' });
+    res.status(201).json(m);
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not send the message.' }); }
 });
 
 module.exports = router;

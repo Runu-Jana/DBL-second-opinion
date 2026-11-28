@@ -143,4 +143,29 @@ async function sendOpinionReady({ to, name, doctor, url, revised = false }) {
   return { ok: true };
 }
 
-module.exports = { sendContactNotification, sendPasswordReset, sendDoctorInvite, sendOtpEmail, sendOpinionReady, emailConfigured };
+// Sent once a case is paid for: case ID, what was bought and when the report is due.
+async function sendCaseConfirmation({ to, name, caseNo, service, amount, due, url }) {
+  if (!emailConfigured()) return { skipped: true };
+  if (!looksEmail(to)) return { skipped: true, reason: 'no email on record' };
+  const from = process.env.CONTACT_FROM || 'DBL International <onboarding@resend.dev>';
+  const html = `
+    <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;color:#0f1b2d">
+      <h2 style="color:#0b5952;margin:0 0 14px">Payment received. Your case is with DBL.</h2>
+      <p>Hi ${esc(name) || 'there'}, thank you. Your ${esc(service)} is due by <strong>${esc(due)}</strong>.</p>
+      <table style="font-size:14px;margin:12px 0;border-collapse:collapse">
+        <tr><td style="color:#6b7891;padding:4px 16px 4px 0">Case ID</td><td><strong>${esc(caseNo)}</strong></td></tr>
+        <tr><td style="color:#6b7891;padding:4px 16px 4px 0">Paid</td><td>₹${Number(amount || 0).toLocaleString('en-IN')}</td></tr>
+      </table>
+      <p style="margin:18px 0"><a href="${esc(url)}" style="background:#0b7d70;color:#fff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:700;display:inline-block">Track your case</a></p>
+      <p style="color:#94a3b8;font-size:12px">Not an emergency service. In an emergency, go to the nearest hospital.</p>
+    </div>`;
+  const resp = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from, to, subject: `Case ${caseNo} received — DBL International`, html }),
+  });
+  if (!resp.ok) { const body = await resp.text().catch(() => ''); throw new Error(`Resend ${resp.status}: ${body.slice(0, 300)}`); }
+  return { ok: true };
+}
+
+module.exports = { sendContactNotification, sendPasswordReset, sendDoctorInvite, sendOtpEmail, sendOpinionReady, sendCaseConfirmation, emailConfigured };

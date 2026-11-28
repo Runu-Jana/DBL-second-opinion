@@ -20,7 +20,8 @@ const ServiceDetail = lazy(() => import('./pages/ServiceDetail.jsx'));
 // the paths back into STATIC_PAGES (server/server.js) and SEO_MAP (components/Seo.jsx).
 // const AIFeatures = lazy(() => import('./pages/AIFeatures.jsx'));
 const HowItWorks = lazy(() => import('./pages/HowItWorks.jsx'));
-const UploadReports = lazy(() => import('./pages/UploadReports.jsx'));
+// UploadReports, PortalUpload, Documents, Payments and HelpCenter pages are replaced by the
+// case-based portal (2026-11); their files stay on disk and their old URLs redirect below.
 // const JoinNetwork = lazy(() => import('./pages/JoinNetwork.jsx'));
 const Pricing = lazy(() => import('./pages/Pricing.jsx'));
 const ContactUs = lazy(() => import('./pages/ContactUs.jsx'));
@@ -31,14 +32,10 @@ const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const MyCases = lazy(() => import('./pages/MyCases.jsx'));
 const MyOpinion = lazy(() => import('./pages/MyOpinion.jsx'));
 const CaseDetail = lazy(() => import('./pages/CaseDetail.jsx'));
-const PortalUpload = lazy(() => import('./pages/PortalUpload.jsx'));
 const Appointments = lazy(() => import('./pages/Appointments.jsx'));
 const Notifications = lazy(() => import('./pages/Notifications.jsx'));
-const Documents = lazy(() => import('./pages/Documents.jsx'));
 const Messages = lazy(() => import('./pages/Messages.jsx'));
-const Payments = lazy(() => import('./pages/Payments.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
-const HelpCenter = lazy(() => import('./pages/HelpCenter.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 const DoctorPortal = lazy(() => import('./pages/DoctorPortal.jsx'));
 const DoctorSetPassword = lazy(() => import('./pages/DoctorSetPassword.jsx'));
@@ -46,6 +43,13 @@ const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy.jsx'));
 const TermsConditions = lazy(() => import('./pages/TermsConditions.jsx'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
 const NotFound = lazy(() => import('./pages/NotFound.jsx'));
+// Self-serve journey: mobile sign-in -> 4-step case -> pay -> track -> report.
+const Login = lazy(() => import('./pages/Login.jsx'));
+const StartCase = lazy(() => import('./pages/StartCase.jsx'));
+const Pay = lazy(() => import('./pages/Pay.jsx'));
+const Paid = lazy(() => import('./pages/Pay.jsx').then((m) => ({ default: m.Paid })));
+const CaseReport = lazy(() => import('./pages/CaseReport.jsx'));
+const SharedReport = lazy(() => import('./pages/CaseReport.jsx').then((m) => ({ default: m.SharedReport })));
 
 const RouteFallback = () => (
   <div className="route-loading" role="status" aria-label="Loading"><span className="route-spinner" /></div>
@@ -78,8 +82,14 @@ export default function App() {
         <Route path="/services/:id" element={<ServiceDetail />} />
         {/* <Route path="/ai-features" element={<AIFeatures />} /> */}
         <Route path="/how-it-works" element={<HowItWorks />} />
-        <Route path="/upload-reports" element={<UploadReports />} />
-        <Route path="/for-patients" element={<UploadReports />} />
+        {/* The old upload page is replaced by the Second Opinion page + case form. */}
+        <Route path="/upload-reports" element={<Navigate to="/services/second-opinion" replace />} />
+        <Route path="/for-patients" element={<Navigate to="/services/second-opinion" replace />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/start" element={<StartCase />} />
+        <Route path="/pay/:id" element={<Pay />} />
+        <Route path="/paid/:id" element={<Paid />} />
+        <Route path="/shared-report/:token" element={<SharedReport />} />
         {/* <Route path="/join-network" element={<JoinNetwork />} /> */}
         <Route path="/pricing" element={<Pricing />} />
         <Route path="/contact" element={<ContactUs />} />
@@ -90,14 +100,16 @@ export default function App() {
         <Route path="/dashboard/cases" element={<MyCases />} />
         <Route path="/dashboard/opinion" element={<MyOpinion />} />
         <Route path="/dashboard/cases/:id" element={<CaseDetail />} />
-        <Route path="/dashboard/upload" element={<PortalUpload />} />
+        <Route path="/dashboard/cases/:id/report" element={<CaseReport />} />
+        {/* Upload and documents now live inside each case; payments and help inside Profile. */}
+        <Route path="/dashboard/upload" element={<Messages tab="docs" />} />
         <Route path="/dashboard/appointments" element={<Appointments />} />
         <Route path="/dashboard/notifications" element={<Notifications />} />
-        <Route path="/dashboard/documents" element={<Documents />} />
+        <Route path="/dashboard/documents" element={<Messages tab="docs" />} />
         <Route path="/dashboard/messages" element={<Messages />} />
-        <Route path="/dashboard/payments" element={<Payments />} />
+        <Route path="/dashboard/payments" element={<Navigate to="/dashboard/profile#payments" replace />} />
         <Route path="/dashboard/profile" element={<Profile />} />
-        <Route path="/dashboard/help" element={<HelpCenter />} />
+        <Route path="/dashboard/help" element={<Navigate to="/dashboard/profile#help" replace />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/doctor" element={<DoctorPortal />} />
         <Route path="/doctor/set-password" element={<DoctorSetPassword />} />

@@ -1,109 +1,104 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import DashboardLayout from '../components/DashboardLayout.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { Select, DateField } from '../components/AdminFields.jsx';
 import { patientApi } from '../api.js';
-import { initials } from './portalData.js';
+import { rupee, Ic } from '../lib/journey.jsx';
 
-const GENDERS = ['Male', 'Female', 'Other'];
-const BLOOD = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
-// dob / bloodGroup / allergies aren't columns on the Patient model, so they stay client-side.
-const extraKey = (email) => 'dbl_profile_extra_' + (email || 'guest').toLowerCase();
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const Req = () => <em className="pf-req" title="Required" aria-label="required">*</em>;
-const Opt = () => <span className="pf-opt">(optional)</span>;
+// A printable receipt in a new window — the patient saves it as PDF from the print dialog.
+function openReceipt(inv, who) {
+  const w = window.open('', '_blank');
+  if (!w) return;
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Receipt INV-${inv.id}</title>
+  <style>body{font-family:Arial,Helvetica,sans-serif;color:#0f1b2d;max-width:620px;margin:40px auto;padding:0 20px}
+  h1{color:#0b5952;font-size:22px}table{width:100%;border-collapse:collapse;margin:18px 0}td{padding:10px 0;border-bottom:1px solid #e6ecf1}
+  td:last-child{text-align:right;font-weight:700}.muted{color:#6b7891;font-size:13px}</style></head><body>
+  <h1>DBL International — Payment receipt</h1>
+  <p class="muted">Receipt INV-${inv.id} · ${esc(inv.date)}</p>
+  <table><tr><td>Received from</td><td>${esc(who)}</td></tr><tr><td>Service</td><td>${esc(inv.service)}</td></tr>
+  <tr><td>Paid by</td><td>${esc(inv.method)}</td></tr><tr><td>Status</td><td>${esc(inv.status)}</td></tr>
+  <tr><td>Amount</td><td>₹${Number(inv.amount || 0).toLocaleString('en-IN')}</td></tr></table>
+  <p class="muted">${esc(inv.notes || '')}</p><p class="muted">GST and refund terms: to be added.</p>
+  <script>window.print()</script></body></html>`);
+  w.document.close();
+}
 
+// Contact details, receipts, help and log out. Nothing medical here.
 export default function Profile() {
   const navigate = useNavigate();
-  const { session, setSession } = useAuth();
-  const email = session?.email || '';
-
-  const [f, setF] = useState({ fullName: '', email: '', phone: '', dob: '', gender: '', age: '', city: '', bloodGroup: '', allergies: '' });
-  const [saved, setSaved] = useState(false);
+  const { session, setSession, logout } = useAuth();
+  const [f, setF] = useState({ name: '', email: '', city: '' });
+  const [editing, setEditing] = useState(false);
+  const [invoices, setInvoices] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [saved, setSaved] = useState(false);
 
-  // Seed from the live session record, then layer the client-only extras on top.
-  useEffect(() => {
-    let extra = {};
-    try { extra = JSON.parse(localStorage.getItem(extraKey(email))) || {}; } catch { /* none */ }
-    setF({
-      fullName: session?.name || '',
-      email: session?.email || '',
-      phone: session?.phone || '',
-      gender: session?.gender || '',
-      age: session?.age != null ? String(session.age) : '',
-      city: session?.city || '',
-      dob: extra.dob || '',
-      bloodGroup: extra.bloodGroup || '',
-      allergies: extra.allergies || '',
-    });
-  }, [session, email]);
-
-  const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setSaved(false); };
-  const setV = (k) => (v) => { setF({ ...f, [k]: v }); setSaved(false); };
+  useEffect(() => { setF({ name: session?.name || '', email: session?.email || '', city: session?.city || '' }); }, [session]);
+  useEffect(() => { patientApi('/portal/invoices').then(setInvoices).catch(() => setInvoices([])); }, []);
+  useEffect(() => { if (window.location.hash) document.querySelector(window.location.hash)?.scrollIntoView(); }, [invoices]);
 
   const save = async (e) => {
     e.preventDefault();
-    if (!f.fullName.trim()) { setErr('Please enter your full name.'); return; }
-    setErr(''); setBusy(true);
+    if (f.name.trim().length < 2) { setErr('Please enter your name.'); return; }
+    setBusy(true); setErr('');
     try {
-      // Core fields → real Patient row (shared with admin + doctor panels).
-      const r = await patientApi('/portal/me', {
-        method: 'PUT',
-        body: JSON.stringify({ name: f.fullName, phone: f.phone, city: f.city, gender: f.gender, age: f.age }),
-      });
-      setSession(r.patient);
-      // Extras → localStorage.
-      try { localStorage.setItem(extraKey(email), JSON.stringify({ dob: f.dob, bloodGroup: f.bloodGroup, allergies: f.allergies })); } catch { /* full */ }
-      setSaved(true);
-      // Show the "saved" confirmation briefly, then take the patient back to their dashboard.
-      setTimeout(() => navigate('/dashboard'), 900);
+      const r = await patientApi('/portal/me', { method: 'PUT', body: JSON.stringify({ name: f.name, email: f.email, city: f.city }) });
+      setSession(r.patient); setEditing(false); setSaved(true);
     } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   };
 
+  const phone = session?.phone ? `+${String(session.phone).replace(/^91(\d{10})$/, '91 $1')}` : '—';
   return (
     <DashboardLayout active="profile">
-      <div className="pg-head">
-        <div>
-          <h1>My Profile</h1>
-          <p>Manage your personal and medical details.</p>
-        </div>
+      <div className="pj-stack" style={{ gap: 20, maxWidth: 820 }}>
+        <h1 className="pj-h1">Profile</h1>
+
+        <section className="pj-card pj-stack">
+          <div className="pj-row pj-between"><h2>Your details</h2>{!editing && <button type="button" className="pj-btn ghost" style={{ minHeight: 44 }} onClick={() => { setEditing(true); setSaved(false); }}>Edit details</button>}</div>
+          {editing ? (
+            <form className="pj-stack" onSubmit={save} noValidate>
+              <div className="pj-field"><label htmlFor="p-name">Name</label><input id="p-name" className="pj-input" autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+              <div className="pj-field"><label htmlFor="p-email">Email <span className="pj-opt">(for receipts and report alerts)</span></label><input id="p-email" className="pj-input" type="email" autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+              <div className="pj-field"><label htmlFor="p-city">City <span className="pj-opt">(optional)</span></label><input id="p-city" className="pj-input" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></div>
+              {err && <div className="pj-alert bad">{err}</div>}
+              <div className="pj-row"><button className="pj-btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button><button type="button" className="pj-btn plain" onClick={() => setEditing(false)}>Cancel</button></div>
+            </form>
+          ) : (
+            <dl className="pj-kv">
+              <div><dt>Name</dt><dd>{session?.name || '—'}</dd></div>
+              <div><dt>Mobile</dt><dd>{phone}</dd></div>
+              <div><dt>Email</dt><dd>{session?.email || 'Add an email for receipts'}</dd></div>
+              <div><dt>Updates</dt><dd>On your dashboard{session?.email ? ' and by email' : ''}</dd></div>
+              <div><dt>Language</dt><dd>Change it from the menu at the top</dd></div>
+            </dl>
+          )}
+          {saved && <span className="pj-done">✓ Saved</span>}
+        </section>
+
+        <section className="pj-card pj-stack" id="payments">
+          <h2>Payments and receipts</h2>
+          {invoices === null ? <p className="pj-muted" style={{ margin: 0 }}>Loading…</p>
+            : invoices.length === 0 ? <p className="pj-soft" style={{ margin: 0 }}>No payments yet.</p>
+              : invoices.map((inv) => (
+                <div className="pj-file" key={inv.id}>
+                  <span>{inv.service || 'Payment'} · {rupee(inv.amount)} · {inv.date}</span>
+                  {inv.status === 'Paid' ? <button type="button" className="pj-link" onClick={() => openReceipt(inv, session?.name)}>{Ic.down} Receipt</button> : <span className="pj-muted pj-small">{inv.status}</span>}
+                </div>
+              ))}
+        </section>
+
+        <section className="pj-card pj-stack-s" id="help">
+          <h2>Help</h2>
+          <Link to="/#faq" style={{ fontWeight: 700, color: 'var(--teal-dark)', padding: '8px 0' }}>Questions people ask</Link>
+          <Link to="/dashboard/messages" style={{ fontWeight: 700, color: 'var(--teal-dark)', padding: '8px 0' }}>Message the care team</Link>
+          <span className="pj-soft pj-small">Not an emergency service. In an emergency, go to the nearest hospital.</span>
+        </section>
+
+        <button type="button" className="pj-btn plain" style={{ alignSelf: 'flex-start' }} onClick={() => { logout(); navigate('/'); }}>Log out</button>
       </div>
-
-      <form className="dash-card" onSubmit={save}>
-        <div className="pf-avatar">
-          <span className="av">{initials(f.fullName || 'U')}</span>
-          <div>
-            <h3>{f.fullName || 'Your Name'}</h3>
-            <p>{email || 'your@email.com'}</p>
-          </div>
-        </div>
-
-        <div className="pf-section-title">Personal Details</div>
-        <div className="pf-grid">
-          <label className="pf-field"><span>Full Name <Req /></span><input value={f.fullName} onChange={set('fullName')} placeholder="Your full name" required /></label>
-          <label className="pf-field"><span>Email Address</span><input type="email" value={f.email} readOnly title="Email can't be changed" placeholder="you@example.com" /></label>
-          <label className="pf-field"><span>Phone <Opt /></span><input value={f.phone} onChange={set('phone')} placeholder="Add your phone number" /></label>
-          <label className="pf-field"><span>Date of Birth <Opt /></span><DateField value={f.dob} onChange={setV('dob')} placeholder="Select date of birth" /></label>
-          <label className="pf-field"><span>Age <Opt /></span><input type="number" min="0" value={f.age} onChange={set('age')} placeholder="Age" /></label>
-          <label className="pf-field"><span>Gender <Opt /></span><Select value={f.gender} onChange={setV('gender')} options={GENDERS} placeholder="Select gender" /></label>
-          <label className="pf-field"><span>City <Opt /></span><input value={f.city} onChange={set('city')} placeholder="Add your city" /></label>
-        </div>
-
-        <div className="pf-section-title">Medical Information</div>
-        <div className="pf-grid">
-          <label className="pf-field"><span>Blood Group <Opt /></span><Select value={f.bloodGroup} onChange={setV('bloodGroup')} options={BLOOD} placeholder="Select blood group" /></label>
-          <label className="pf-field"><span>Known Allergies <Opt /></span><input value={f.allergies} onChange={set('allergies')} placeholder="e.g. Penicillin — or leave blank" /></label>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '1.4rem' }}>
-          <button type="submit" className="btn btn-primary" style={{ padding: '.7rem 1.4rem' }} disabled={busy}>{busy ? 'Saving…' : 'Save Changes'}</button>
-          {saved && <span style={{ color: '#1a8f4c', fontSize: '.85rem', fontWeight: 700 }}>✓ Changes saved</span>}
-          {err && <span style={{ color: '#c0392b', fontSize: '.85rem', fontWeight: 700 }}>{err}</span>}
-        </div>
-      </form>
     </DashboardLayout>
   );
 }
