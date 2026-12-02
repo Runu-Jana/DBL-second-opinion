@@ -3,33 +3,32 @@ import { Link, useParams } from 'react-router-dom';
 import DashboardLayout from '../components/DashboardLayout.jsx';
 import Header from '../components/Header.jsx';
 import OpinionReport from '../components/OpinionReport.jsx';
-import { api, patientApi } from '../api.js';
-import { Ic, rupee, shortDate, useCatalog } from '../lib/journey.jsx';
+import { api, patientApi, getPatientToken } from '../api.js';
+import { Ic, rupee, useCatalog } from '../lib/journey.jsx';
 
-// The report body. The structured report the specialist and DBL approved when there is one;
-// otherwise the plain-text opinion in fixed sections.
+// The report itself, in the reference layout (OpinionReport carries its own heading, sections,
+// signature and disclaimer). An older opinion written as plain text, with no structured report
+// behind it, is shown as the summary inside the same layout.
 function ReportBody({ r }) {
-  if (r.reportData) {
-    return (
-      <div className="opinion-report-wrap">
-        <OpinionReport data={r.reportData} patient={{ name: r.patientName }} caseId={r.caseNo} doctor={r.doctor} date={r.deliveredAt} />
-      </div>
-    );
-  }
+  const data = r.reportData || { summary: r.opinion || '', reportsReviewed: r.files || [] };
   return (
-    <article className="pj-stack pj-report">
-      {r.question && <section className="pj-card pj-stack-s"><h3>What you asked</h3><p className="pj-soft" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{r.question}</p></section>}
-      {r.files && r.files.length > 0 && <section className="pj-card pj-stack-s"><h3>Reports reviewed</h3><p className="pj-soft" style={{ margin: 0 }}>{r.files.join(', ')}</p></section>}
-      <section className="pj-card pj-stack-s"><h3>The specialist&apos;s opinion</h3><div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{r.opinion || 'The written opinion will appear here.'}</div></section>
-      <section className="pj-card pj-row" style={{ flexWrap: 'nowrap' }}>
-        <span className="pj-icon-round">{Ic.user}</span>
-        <div className="pj-stack-s" style={{ gap: 2 }}><strong>{r.doctor || 'DBL specialist'}</strong><span className="pj-soft pj-small">Reviewing specialist, DBL International</span><span className="pj-muted pj-small">Checked and released by DBL</span></div>
-      </section>
-    </article>
+    <OpinionReport data={data} service={r.service || 'so'} question={r.question}
+      patient={{ name: r.patientName, age: r.patientAge ? `${r.patientAge} yrs` : '', gender: r.patientSex }}
+      caseId={r.caseNo} doctor={r.doctor} date={r.deliveredAt} />
   );
 }
 
-const Disclaimer = () => <p className="pj-muted pj-small" style={{ margin: 0 }}>This opinion is based on the reports shared with us. The treating doctor stays in charge of treatment.</p>;
+// Fetch the server-built PDF and hand it to the browser as a download. The patient link needs the
+// sign-in token in a header, so it can't be a plain <a href>; the shared link can.
+async function downloadPdf(path, token) {
+  const res = await fetch('/api' + path, { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+  if (!res.ok) { let m = 'Could not download the PDF.'; try { m = (await res.json()).error || m; } catch { /* not JSON */ } throw new Error(m); }
+  const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'DBL-report.pdf';
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
 
 export default function CaseReport() {
   const { id } = useParams();
@@ -37,6 +36,7 @@ export default function CaseReport() {
   const [r, setR] = useState(null);
   const [err, setErr] = useState('');
   const [share, setShare] = useState('');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => { patientApi(`/cases/${id}/report`).then(setR).catch((e) => setErr(e.message)); }, [id]);
 
@@ -50,6 +50,13 @@ export default function CaseReport() {
     } catch (e) { setErr(e.message); }
   };
 
+  const getPdf = async () => {
+    setBusy(true); setErr('');
+    try { await downloadPdf(`/cases/${id}/report.pdf`, getPatientToken()); }
+    catch (e) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+
   const so = byKey('so');
   return (
     <DashboardLayout active="cases">
@@ -61,16 +68,15 @@ export default function CaseReport() {
           {r && (
             <>
               <div className="pj-row pj-noprint"><span className="pj-chip done">Report ready</span></div>
-              <div className="pj-stack-s"><span className="pj-eyebrow">{r.serviceName} report</span><h1 className="pj-h1">{r.patientName}</h1><span className="pj-muted">Released {shortDate(r.deliveredAt)} · {r.caseNo}</span></div>
               <ReportBody r={r} />
-              <Disclaimer />
             </>
           )}
         </div>
         {r && (
           <aside className="pj-stack pj-sticky pj-noprint">
             <div className="pj-card lift pj-stack">
-              <button type="button" className="pj-btn primary block" onClick={() => window.print()}>{Ic.down}Download PDF</button>
+              <button type="button" className="pj-btn primary block" onClick={getPdf} disabled={busy}>{Ic.down}{busy ? 'Preparing PDF…' : 'Download PDF'}</button>
+              <button type="button" className="pj-btn ghost block" onClick={() => window.print()}>Print</button>
               <button type="button" className="pj-btn ghost block" onClick={doShare}>{Ic.share}Share with your doctor</button>
               {share && <span className="pj-small pj-soft" style={{ overflowWrap: 'anywhere' }}>Link copied. It works for 30 days: {share}</span>}
             </div>
@@ -109,11 +115,12 @@ export function SharedReport() {
             {!r && !err && <div className="pj-card"><p className="pj-muted" style={{ margin: 0 }}>Loading…</p></div>}
             {r && (
               <>
-                <div className="pj-stack-s"><span className="pj-eyebrow">{r.serviceName} report · shared by the patient</span><h1 className="pj-h1">{r.patientName}</h1>
-                  <span className="pj-muted">{[r.patientAge, r.patientSex, r.cancerType, r.stage].filter(Boolean).join(' · ')} · Released {shortDate(r.deliveredAt)} · {r.caseNo}</span></div>
+                <span className="pj-muted pj-small pj-noprint">Shared by the patient. Read-only.</span>
                 <ReportBody r={r} />
-                <Disclaimer />
-                <button type="button" className="pj-btn ghost pj-noprint" style={{ alignSelf: 'flex-start' }} onClick={() => window.print()}>{Ic.down}Print or save as PDF</button>
+                <div className="pj-row pj-noprint">
+                  <a className="pj-btn primary" href={`/api/cases/shared/${token}/pdf`} download>{Ic.down}Download PDF</a>
+                  <button type="button" className="pj-btn ghost" onClick={() => window.print()}>Print</button>
+                </div>
               </>
             )}
           </div>

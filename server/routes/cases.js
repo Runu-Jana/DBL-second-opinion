@@ -12,6 +12,7 @@ const { SERVICES, DOC_TYPES, getService } = require('../lib/services');
 const { progress, PRE_PAYMENT } = require('../lib/caseProgress');
 const { reportUploader } = require('./upload');
 const { isPlaceholderName } = require('./contact');
+const { buildReportPdf, pdfFileName } = require('../lib/reportPdf');
 
 const router = express.Router();
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -318,6 +319,17 @@ const reportView = (c) => ({
   opinion: c.doctorOpinion, reportData: safeParse(c.reportData),
 });
 
+const fileNames = async (c) => (await prisma.report.findMany({ where: { caseId: c.id }, orderBy: [{ createdAt: 'asc' }] }))
+  .map((r) => (r.notes || '').replace(/^Original file: /, '') || r.type);
+
+// Send the report as a PDF download.
+async function sendPdf(res, c) {
+  const view = { ...reportView(c), files: await fileNames(c) };
+  const pdf = await buildReportPdf(view);
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${pdfFileName(view)}"`, 'Content-Length': pdf.length, 'Cache-Control': 'private, no-store' });
+  res.end(pdf);
+}
+
 // GET /api/cases/:id/report — only once released; opening it clears the "report ready" nudge.
 router.get('/:id/report', requirePatient, async (req, res) => {
   try {
@@ -328,6 +340,17 @@ router.get('/:id/report', requirePatient, async (req, res) => {
     const files = await prisma.report.findMany({ where: { caseId: c.id }, orderBy: [{ createdAt: 'asc' }] });
     res.json({ ...reportView(c), files: files.map((r) => (r.notes || '').replace(/^Original file: /, '') || r.type) });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load your report.' }); }
+});
+
+// GET /api/cases/:id/report.pdf — the same report as a PDF file.
+router.get('/:id/report.pdf', requirePatient, async (req, res) => {
+  try {
+    const c = await ownCase(req);
+    if (!c) return res.status(404).json({ error: 'Case not found.' });
+    if (c.status !== 'Delivered') return res.status(409).json({ error: 'Your report is not ready yet.' });
+    logActivity(req, { kind: 'activity', actor: c.patientName, action: 'Downloaded report PDF', target: c.caseNo, category: 'Case' });
+    await sendPdf(res, c);
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not build the PDF.' }); }
 });
 
 // POST /api/cases/:id/share — a read-only link to the report for the treating doctor (30 days).
@@ -351,6 +374,17 @@ router.get('/shared/:token', async (req, res) => {
     if (!c || c.status !== 'Delivered') return res.status(404).json({ error: 'Not found.' });
     res.json(reportView(c));
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load the report.' }); }
+});
+
+// GET /api/cases/shared/:token/pdf — the shared report as a PDF (same link rules).
+router.get('/shared/:token/pdf', async (req, res) => {
+  try {
+    let p; try { p = jwt.verify(req.params.token, JWT_SECRET); } catch { return res.status(410).json({ error: 'This link has expired. Ask the patient for a new one.' }); }
+    if (p.kind !== 'report-share') return res.status(404).json({ error: 'Not found.' });
+    const c = await prisma.secondOpinion.findUnique({ where: { id: p.caseId } });
+    if (!c || c.status !== 'Delivered') return res.status(404).json({ error: 'Not found.' });
+    await sendPdf(res, c);
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not build the PDF.' }); }
 });
 
 module.exports = router;

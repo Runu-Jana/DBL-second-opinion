@@ -307,7 +307,7 @@ function DoctorDashboard({ onLogout, preview = false }) {
                 <div className="doc-report-frame">
                   <OpinionReport data={report} editable={!preview} onChange={setReport}
                     patient={{ name: handover.patient?.name, age: handover.patient?.age, gender: handover.patient?.gender }}
-                    caseId={caseUhid} doctor={name} date={new Date()} />
+                    caseId={handover.caseNo || caseUhid} doctor={name} date={new Date()} service={handover.service} question={handover.patientQuestions} />
                 </div>
                 <div className="doc-actbar no-print">
                   <button type="button" className="doc-btn doc-btn-ghost" onClick={() => setPreviewMode(true)}>Preview &amp; print</button>
@@ -345,7 +345,7 @@ function DoctorDashboard({ onLogout, preview = false }) {
                 <div className="doc-report-preview">
                   <OpinionReport data={report}
                     patient={{ name: handover.patient?.name, age: handover.patient?.age, gender: handover.patient?.gender }}
-                    caseId={caseUhid} doctor={name} date={new Date()} />
+                    caseId={handover.caseNo || caseUhid} doctor={name} date={new Date()} service={handover.service} question={handover.patientQuestions} />
                 </div>
               </>
             )}

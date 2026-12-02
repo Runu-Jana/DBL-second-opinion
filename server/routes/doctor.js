@@ -162,6 +162,8 @@ router.get('/cases/:uhid', requireDoctor, async (req, res) => {
       documents,
       counsellor: kase.counsellor,
       patientQuestions: kase.patientQuestions,
+      service: kase.service || 'so',   // which report layout the patient will get
+      caseNo: kase.caseNo,
       counsellorReport: kase.counsellorReport,
       cancerType: kase.cancerType,
       priority: kase.priority,

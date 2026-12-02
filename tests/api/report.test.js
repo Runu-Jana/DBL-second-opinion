@@ -56,8 +56,12 @@
     answers: [{ question: 'Is my treatment right?', answer: 'Yes, it aligns with guidelines.' }],
   };
   const plain = toPlainText(sample, 'Asha');
-  check('the flattening keeps the headings', /REVIEW OF DIAGNOSIS/.test(plain) && /OVERALL CLINICAL OPINION/.test(plain), true);
+  check('the flattening uses the six patient sections', ['SUMMARY', 'REPORTS REVIEWED', 'DIAGNOSIS AND STAGE', 'YOUR TREATMENT PLAN', 'OPTIONS TO DISCUSS'].every((h) => plain.includes(h)), true);
+  check('  summary falls back to the overall opinion', /SUMMARY\nContinue the current plan\./.test(plain), true);
   check('the flattening keeps a recommendation', /Continue chemotherapy/.test(plain), true);
+  check('normalise adds the summary and doctor questions', [normalise({}).summary, normalise({}).doctorQuestions], ['', []]);
+  const withQs = toPlainText({ ...sample, summary: 'Plain summary.', doctorQuestions: ['Is a PET-CT needed first?'] }, 'Asha');
+  check('  questions for the treating doctor are listed', /QUESTIONS FOR YOUR TREATING DOCTOR\n• Is a PET-CT needed first\?/.test(withQs), true);
 
   /* ---------- the flow through the real API ---------- */
   const stamp = Date.now();

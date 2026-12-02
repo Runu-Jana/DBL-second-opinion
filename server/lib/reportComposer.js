@@ -46,6 +46,8 @@ const SHAPE = `{
     "currentTreatment": string,   // treatment currently ongoing/planned, or ""
     "service": string             // leave as "Medical Second Opinion & Clinical Oncology Review"
   },
+  "summary": string,              // 3-5 plain-language sentences: where things stand and the doctor's overall view
+  "doctorQuestions": string[],    // 3-5 clear questions the patient should take to their treating doctor
   "reportsReviewed": string[],    // the documents you were shown, each as "Type — date"
   "pharmacy": {                   // clinical oncology pharmacy review — "" for any field you cannot ground
     "medicationReview": string, "chemoAssessment": string, "doseReview": string,
@@ -120,6 +122,8 @@ ${asked || '(none asked)'}
 Respond with ONLY a JSON object (no prose, no code fences) of exactly this shape:
 ${SHAPE}
 
+The patient sees six fixed sections: Summary, Reports reviewed, Diagnosis and stage, Your treatment plan, Options to discuss, and Questions for your treating doctor. Write "summary" as the short plain-language overview a family can follow, and "doctorQuestions" as 3-5 specific questions grounded in this case for the patient to ask their treating doctor.
+
 Fill "answers" with one entry per patient question above, answering each from the material; where the material cannot answer one, say so plainly and name who can. Populate the medications, investigations and side-effect tables ONLY from what the readings actually contain — leave a table empty rather than inventing rows. Leave costs empty unless the doctor supplied figures. Keep every narrative field to a few sentences.`;
 };
 
@@ -141,6 +145,8 @@ function normalise(raw) {
       currentTreatment: S(h.currentTreatment),
       service: S(h.service) || 'Medical Second Opinion & Clinical Oncology Review',
     },
+    summary: S(r.summary),
+    doctorQuestions: A(r.doctorQuestions).map(S),
     reportsReviewed: A(r.reportsReviewed).map(S),
     pharmacy: {
       medicationReview: S(ph.medicationReview), chemoAssessment: S(ph.chemoAssessment),
@@ -185,16 +191,16 @@ function toPlainText(data, patientName) {
   const out = [];
   const push = (h, body) => { if (body && String(body).trim()) { out.push(h.toUpperCase()); out.push(String(body).trim()); out.push(''); } };
   const so = d.secondOpinion;
+  const bullets = (a) => a.filter((x) => String(x).trim()).map((x) => '• ' + x).join('\n');
+  // The same six sections, in the same order, as the report the patient reads (OpinionReport.jsx).
   push('Medical second opinion for ' + (patientName || 'the patient'), '');
-  push('Diagnosis', [d.header.diagnosis, d.header.stage].filter(Boolean).join(' · '));
-  push('Review of diagnosis', so.diagnosisReview);
-  push('Review of investigations', so.investigationsReview);
-  push('Review of treatment plan', so.treatmentReview);
-  push('Alternative options', so.alternatives);
-  push('Additional tests', so.additionalTests);
-  push('Overall clinical opinion', so.overallOpinion);
-  if (d.recommendations.length) push('Treatment recommendations', d.recommendations.map((x) => '• ' + x).join('\n'));
-  if (d.answers.length) push('Answers to your questions', d.answers.map((a) => `${a.question}\n${a.answer}`).join('\n\n'));
+  push('Summary', d.summary || so.overallOpinion);
+  if (d.answers.length) push('Your questions', d.answers.map((a) => `${a.question}\n${a.answer}`).join('\n\n'));
+  push('Reports reviewed', bullets(d.reportsReviewed));
+  push('Diagnosis and stage', [[d.header.diagnosis, d.header.stage].filter(Boolean).join(' · '), so.diagnosisReview, so.investigationsReview].filter(Boolean).join('\n'));
+  push('Your treatment plan', [so.treatmentReview, bullets(d.recommendations)].filter(Boolean).join('\n'));
+  push('Options to discuss', [so.alternatives, so.additionalTests].filter(Boolean).join('\n'));
+  push('Questions for your treating doctor', bullets(d.doctorQuestions));
   return out.join('\n').trim();
 }
 

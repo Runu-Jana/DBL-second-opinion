@@ -54,7 +54,7 @@ export default function MyOpinion() {
           o.reportData ? (
             // The full styled report the specialist and admin approved.
             <div className="opinion-report-wrap" key={o.id}>
-              <OpinionReport data={o.reportData} patient={{ name: o.patientName }} caseId={o.uhid} doctor={o.doctor} date={o.deliveredAt} />
+              <OpinionReport data={o.reportData} patient={{ name: o.patientName }} caseId={o.uhid} doctor={o.doctor} date={o.deliveredAt} question={o.patientQuestions} />
             </div>
           ) : (
             <article className="dash-card opinion-doc" key={o.id}>
