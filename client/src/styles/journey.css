@@ -202,3 +202,24 @@
 .pj-tabs{scrollbar-width:none}
 .pj-tabs::-webkit-scrollbar{display:none}
 @media (max-width:820px){.dash-nav-item .dash-nav-badge{position:static;margin-left:.35rem;transform:none}}
+
+/* Styled dropdown (components/Picker.jsx) in place of the browser's grey option list */
+.pj-picker{position:relative}
+.pj-picker-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer}
+.pj-picker-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pj-picker-btn.empty span{color:var(--muted)}
+.pj-picker-btn svg{flex:0 0 auto;color:var(--muted);transition:transform .18s ease}
+.pj-picker.open .pj-picker-btn{border-color:var(--teal);box-shadow:0 0 0 3px rgba(14,159,142,.18)}
+.pj-picker.open .pj-picker-btn svg{transform:rotate(180deg);color:var(--teal-dark)}
+.pj-picker-pop{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;background:#fff;border:1px solid #d6e1e8;border-radius:14px;
+  box-shadow:0 14px 36px rgba(16,42,67,.16);padding:6px;animation:pjPop .14s ease}
+@keyframes pjPop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.pj-picker-search{width:100%;font:inherit;font-size:16px;border:1.5px solid #e1e8ee;border-radius:10px;padding:9px 12px;margin-bottom:6px;background:#f7fafb}
+.pj-picker-search:focus{outline:none;border-color:var(--teal);background:#fff}
+.pj-picker-pop ul{position:relative;list-style:none;margin:0;padding:0;max-height:min(280px,45vh);overflow-y:auto;overscroll-behavior:contain}
+.pj-picker-pop li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border-radius:9px;cursor:pointer;font-size:1rem;color:var(--ink);min-height:44px}
+.pj-picker-pop li.active{background:var(--teal-050,#eaf6f4)}
+.pj-picker-pop li.chosen{font-weight:700;color:var(--teal-dark)}
+.pj-picker-pop li.none{cursor:default;color:var(--muted);font-size:.95rem}
+.pj-picker-pop ul::-webkit-scrollbar{width:8px}
+.pj-picker-pop ul::-webkit-scrollbar-thumb{background:#cfdbe2;border-radius:8px}

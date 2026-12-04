@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import { api, patientApi, getPatientToken } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import Picker from '../components/Picker.jsx';
 import { useCatalog, rupee, Ic, CANCERS } from '../lib/journey.jsx';
 
 const isPlaceholder = (n) => /^Patient \d{4}$/.test(String(n || ''));
@@ -25,6 +26,7 @@ export default function QuickStart() {
   const [f, setF] = useState({ name: '', phone: '', email: '', cancerType: '' });
   const [terms, setTerms] = useState(false);
   const [errors, setErrors] = useState({});
+  const [tried, setTried] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState('phone');   // where the code goes: phone (SMS/WhatsApp) or email
@@ -63,14 +65,21 @@ export default function QuickStart() {
 
   const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); if (k === 'phone' || k === 'email') setSent(false); };
 
-  const check = () => {
+  // After the first Continue, errors follow the fields live: fixing a field clears its message
+  // (browser autofill included), instead of staying red until the next press.
+  const rules = () => {
     const e = {};
     if (f.name.trim().length < 2) e.name = "Please enter the patient's name.";
     if (!PHONE_OK.test(f.phone)) e.phone = 'Enter a 10-digit Indian mobile number.';
     if (!EMAIL_OK.test(f.email.trim())) e.email = 'Please enter a valid email address.';
     if (!f.cancerType) e.cancer = 'Choose the cancer type. Pick “Other / not sure” if unsure.';
     if (!terms) e.terms = 'Please accept the Terms and Refund policy.';
-    setErrors(e);
+    return e;
+  };
+  useEffect(() => { if (tried) setErrors(rules()); }, [f, terms, tried]); // eslint-disable-line react-hooks/exhaustive-deps
+  const check = () => {
+    const e = rules();
+    setTried(true); setErrors(e);
     return !Object.keys(e).length;
   };
 
@@ -150,11 +159,7 @@ export default function QuickStart() {
                 {E('email') || <span className="pj-hint">For your receipt and the final report.</span>}</div>
 
               <div className="pj-field"><label htmlFor="q-cancer">Cancer type</label>
-                <select id="q-cancer" className={cls('cancer', 'pj-select')} value={f.cancerType} onChange={set('cancerType')}>
-                  <option value="">Choose cancer type</option>
-                  {CANCERS.map((c) => <option key={c}>{c}</option>)}
-                  {f.cancerType && !CANCERS.includes(f.cancerType) && <option>{f.cancerType}</option>}
-                </select>{E('cancer')}</div>
+                <Picker id="q-cancer" value={f.cancerType} onChange={set('cancerType')} options={CANCERS} placeholder="Choose cancer type" invalid={!!errors.cancer} searchable />{E('cancer')}</div>
 
               <label className="pj-check">
                 <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
