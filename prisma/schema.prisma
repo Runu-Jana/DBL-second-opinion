@@ -288,6 +288,7 @@ model SecondOpinion {
   hospital      String?
   treatment     String?
   consentAt     DateTime?                          // when all three consents were ticked
+  termsAt       DateTime?                          // Terms + refund policy accepted, before payment
   amount        Int?                               // rupees charged
   paidAt        DateTime?
   dueAt         DateTime?                          // report promised by (working days from payment)

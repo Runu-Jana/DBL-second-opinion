@@ -11,16 +11,21 @@ const STEPS = [
   { key: 'released', label: 'Report released', sub: 'On your dashboard and by email' },
 ];
 
-// Cases a patient is still filling in or has not paid for. Staff screens never see these.
+// Cases a patient is still filling in or has not paid for.
 const PRE_PAYMENT = ['Draft', 'Awaiting Payment'];
+// Paid, but the patient has not yet sent the full details and reports (asked for after payment).
+const DETAILS_NEEDED = 'Details Needed';
+// Staff screens never see these: nothing to work on yet.
+const NOT_STARTED = [...PRE_PAYMENT, DETAILS_NEEDED];
 // Prisma filter: only cases that have entered the care pipeline (legacy rows have no status issue).
-const LIVE_CASE = { status: { notIn: PRE_PAYMENT } };
+const LIVE_CASE = { status: { notIn: NOT_STARTED } };
 
 // How many steps are complete (0-6). The current step is index `done` (if < 6).
 function stepsDone(c) {
   if (!c) return 0;
   if (c.status === 'Delivered') return 6;
   if (PRE_PAYMENT.includes(c.status)) return 0;
+  if (c.status === DETAILS_NEEDED) return 1;   // paid: "Case received" is done
   if (c.status === 'Pending Approval' || c.status === 'Opinion Ready') return 4;
   // Legacy cases (uploaded before payments existed) count as received.
   // Once a doctor is on the case, "writing" is the current step until it goes to final check.
@@ -35,6 +40,7 @@ function progress(c, now = new Date()) {
   let state; let headline;
   if (!c || c.status === 'Draft') { state = 'draft'; headline = 'Finish your case details'; }
   else if (c.status === 'Awaiting Payment') { state = 'unpaid'; headline = 'Waiting for payment'; }
+  else if (c.status === DETAILS_NEEDED) { state = 'details'; headline = "Add the patient's details and reports"; }
   else if (delivered) { state = 'done'; headline = 'Your report is ready'; }
   else if (c.actionNeeded) { state = 'action'; headline = 'We need something from you'; }
   else if (late) { state = 'late'; headline = 'Your report is delayed'; }
@@ -43,7 +49,7 @@ function progress(c, now = new Date()) {
     headline = ['Your case is received', 'We are checking your reports', 'We are checking your reports',
       'Your report is being written', 'Your report is in final check'][done] || 'Your case is in progress';
   }
-  const chip = { draft: 'Not submitted', unpaid: 'Payment pending', done: 'Report ready', action: 'Action needed', late: 'Running late', track: 'On track' }[state];
+  const chip = { draft: 'Not submitted', unpaid: 'Payment pending', details: 'Details needed', done: 'Report ready', action: 'Action needed', late: 'Running late', track: 'On track' }[state];
   return {
     state, chip, headline, late,
     stepsDone: done,
@@ -52,4 +58,4 @@ function progress(c, now = new Date()) {
   };
 }
 
-module.exports = { STEPS, PRE_PAYMENT, LIVE_CASE, stepsDone, progress };
+module.exports = { STEPS, PRE_PAYMENT, DETAILS_NEEDED, NOT_STARTED, LIVE_CASE, stepsDone, progress };

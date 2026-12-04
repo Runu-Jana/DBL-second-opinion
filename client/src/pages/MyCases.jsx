@@ -31,7 +31,8 @@ export default function MyCases() {
           const act = nextAction(c);
           const when = c.progress.state === 'done' ? `Report delivered ${dayMonth(c.deliveredAt)}`
             : c.dueAt ? `Report due ${shortDate(c.dueAt)}`
-              : c.progress.state === 'draft' ? 'Not submitted yet' : c.progress.state === 'unpaid' ? 'Waiting for payment' : `Started ${dayMonth(c.createdAt)}`;
+              : c.progress.state === 'draft' ? 'Not submitted yet' : c.progress.state === 'unpaid' ? 'Waiting for payment'
+                : c.progress.state === 'details' ? "Paid · add the patient's details and reports" : `Started ${dayMonth(c.createdAt)}`;
           return (
             <Link key={c.id} className="pj-card pj-stack-s pj-shortcut" style={{ display: 'flex', alignItems: 'stretch' }} to={act[1]}>
               <div className="pj-row pj-between"><strong style={{ fontSize: 18 }}>{c.caseNo}</strong><Chip progress={c.progress} /></div>

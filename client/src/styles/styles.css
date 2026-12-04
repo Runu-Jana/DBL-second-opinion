@@ -440,6 +440,18 @@ html[dir="rtl"] .lang-item,html[dir="rtl"] .hero-trust,html[dir="rtl"] .btn-stac
 @media (max-width:900px){
   .header-actions{margin-left:auto}   /* nav is hidden, so push language + login + hamburger to the right */
 }
+/* Signed in, the bar also carries the bell, the avatar + name and a fifth link (My Cases), which
+   needs ~1160px. Show the avatar alone below that and fold the links into the hamburger below 1100px. */
+@media (max-width:1240px){
+  .header-inner:has(.header-user) .user-name,
+  .header-inner:has(.header-user) .user-caret{display:none}
+  .header-inner:has(.header-user) .user-chip{padding:.22rem}
+}
+@media (max-width:1100px){
+  .header-inner:has(.header-user) .main-nav:not(.open){display:none}
+  .header-inner:has(.header-user) .nav-toggle{display:flex}
+  .header-inner:has(.header-user) .header-actions{margin-left:auto}
+}
 @media (max-width:980px){
   .stats-grid{grid-template-columns:repeat(3,1fr);gap:1.4rem 0}
   .stat:nth-child(4)::before{display:none}
@@ -492,6 +504,12 @@ html[dir="rtl"] .lang-item,html[dir="rtl"] .hero-trust,html[dir="rtl"] .btn-stac
   .brand-sub{font-size:.56rem;letter-spacing:.6px}
   .brand-tag{font-size:.4rem}
   .stats-grid{grid-template-columns:1fr}   /* stat tiles are too wide for 2 columns on small phones */
+  /* Signed in (bell + avatar added to the row): tighten the gaps so the hamburger stays on screen */
+  .header-inner:has(.header-user){gap:.35rem}
+  .header-inner:has(.header-user) .header-actions{gap:.2rem}
+  .header-inner:has(.header-user) .nav-toggle{margin-left:.3rem}
+  .header-inner:has(.header-user) .brand-tag{display:none}   /* the one-line tagline is what pushed the hamburger off screen */
+  .header-inner:has(.header-user) .lang-btn{padding-left:.35rem;padding-right:.35rem}
 }
 
 /* ============================================================

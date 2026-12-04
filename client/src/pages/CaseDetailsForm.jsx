@@ -1,22 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import { patientApi, getPatientToken } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { useCatalog, rupee, Ic, CANCERS, STAGES } from '../lib/journey.jsx';
+import { useCatalog, Ic, CANCERS, STAGES } from '../lib/journey.jsx';
 
 const LABELS = ['Patient', 'Reports', 'Concern', 'Review'];
-const TITLES = ['About the patient', 'Your reports', 'Your concern', 'Review'];
+const TITLES = ['About the patient', 'Your reports', 'Your concern', 'Review and send'];
 const SEXES = ['Female', 'Male', 'Other'];
 
-// Four short steps instead of one long form. The case is saved on the server after every step,
-// so the patient can close the tab and pick up where they left off.
-export default function StartCase() {
-  const [params] = useSearchParams();
+// After payment: the full details and reports, in four short steps. The case is saved on the
+// server after every step, so the patient can close the tab and pick up where they left off.
+// Sending it puts the case with the DBL team and starts the turnaround clock.
+export default function CaseDetailsForm() {
+  const { id } = useParams();
   const navigate = useNavigate();
   const { session, loading, refreshSession } = useAuth();
   const { byKey } = useCatalog();
-  const svcKey = params.get('service') || 'so';
+  const svcKey = 'so';
 
   const [kase, setKase] = useState(null);
   const [f, setF] = useState({ name: '', age: '', sex: '', cancerType: '', stage: 'Not sure', hospital: '', treatment: '', question: '' });
@@ -35,27 +36,30 @@ export default function StartCase() {
   // Signed out -> sign in first, then come back here.
   useEffect(() => {
     if (loading && getPatientToken()) return;
-    if (!session) navigate(`/login?service=${svcKey}`, { replace: true });
-  }, [session, loading, svcKey, navigate]);
+    if (!session) navigate(`/login?next=${encodeURIComponent(`/dashboard/cases/${id}/details`)}`, { replace: true });
+  }, [session, loading, id, navigate]);
 
-  // Open (or resume) the draft.
+  // Load the paid case.
   useEffect(() => {
     if (!session) return;
-    patientApi('/cases', { method: 'POST', body: JSON.stringify({ service: svcKey }) })
+    patientApi(`/cases/${id}`)
       .then((c) => {
+        // Not paid yet -> the short form / payment; already sent -> its progress page.
+        if (c.status === 'Draft') { navigate(`/start?service=${c.service}`, { replace: true }); return; }
+        if (c.status === 'Awaiting Payment') { navigate(`/pay/${c.id}`, { replace: true }); return; }
+        if (c.status !== 'Details Needed') { navigate(`/dashboard/cases/${c.id}`, { replace: true }); return; }
         setKase(c);
         setF({ name: c.patientName || '', age: c.patientAge ? String(c.patientAge) : '', sex: c.patientSex || '', cancerType: c.cancerType || '', stage: c.stage || 'Not sure', hospital: c.hospital || '', treatment: c.treatment || '', question: c.question || '' });
         if (c.consented) setConsent([true, true, true]);
         // Coming back later: open the first step that still needs something.
         const minDocs = c.service === 'cmd' ? 0 : 1;
-        if (c.status === 'Awaiting Payment') setStep(4);
-        else if (!c.patientName || !c.patientAge || !c.patientSex || !c.cancerType) setStep(1);
+        if (!c.patientName || !c.patientAge || !c.patientSex || !c.cancerType) setStep(1);
         else if (c.files.length < minDocs) setStep(2);
         else if ((c.question || '').trim().length < 20) setStep(3);
         else setStep(4);
       })
       .catch((e) => setErr(e.message));
-  }, [session, svcKey]);
+  }, [session, id, navigate]);
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target ? e.target.value : e });
   const go = (n) => { setStep(n); setErrors({}); setErr(''); };
@@ -83,7 +87,7 @@ export default function StartCase() {
         await patientApi(`/cases/${kase.id}`, { method: 'PATCH', body: JSON.stringify({ consent: true }) });
         try {
           await patientApi(`/cases/${kase.id}/submit`, { method: 'POST' });
-          navigate(`/pay/${kase.id}`);
+          navigate(`/dashboard/cases/${kase.id}?sent=1`);
         } catch (e) {
           // Something earlier is incomplete: jump back to the first step with a problem.
           const r = await patientApi(`/cases/${kase.id}`, { method: 'PATCH', body: JSON.stringify({ step: 4 }) });
@@ -232,26 +236,27 @@ export default function StartCase() {
             <div className="pj-stack" style={{ gap: 20 }}>
               <div className="pj-row pj-between">
                 {step > 1 ? <button type="button" className="pj-back" onClick={() => go(step - 1)}>{Ic.back}Back</button>
-                  : <Link className="pj-back" to={`/services/${svc.slug}`}>{Ic.back}Back</Link>}
+                  : <Link className="pj-back" to={`/dashboard/cases/${kase.id}`}>{Ic.back}Back</Link>}
                 <span className="pj-muted pj-small">{kase && kase.caseNo}</span>
               </div>
               <div className="pj-stack-s">
                 <div className="pj-bar" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>{LABELS.map((l, i) => <span key={l} className={i < step ? 'on' : ''} />)}</div>
                 <div className="pj-bar-labels" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>{LABELS.map((l, i) => <span key={l} className={i + 1 === step ? 'on' : ''}>{i + 1}. {l}</span>)}</div>
               </div>
+              {step === 1 && <div className="pj-alert ok" role="status">Payment received. Now tell us about the patient and upload the reports, so the oncologist can start.</div>}
               <h1 className="pj-h1">{TITLES[step - 1]}</h1>
               {n > 0 && <div className="pj-alert bad" role="alert"><strong>{n === 1 ? 'Please fix 1 thing' : `Please fix ${n} things`} before continuing.</strong></div>}
               {err && n === 0 && <div className="pj-alert bad" role="alert">{err}</div>}
               {body}
               <button type="button" className="pj-btn primary block" disabled={busy || !!uploading} onClick={next}>
-                {busy ? 'Saving…' : step < 4 ? 'Continue' : `Continue to payment · ${rupee(svc.price)}`}
+                {busy ? 'Saving…' : step < 4 ? 'Continue' : 'Send to DBL'}
               </button>
               <span className="pj-muted pj-small" style={{ textAlign: 'center' }}>Your case is saved as you go.</span>
             </div>
             <aside className="pj-card pj-stack pj-sticky pj-hide-sm">
               <strong style={{ fontSize: 18 }}>What happens next</strong>
               <ol className="pj-stack-s pj-soft pj-small" style={{ margin: 0, paddingLeft: 20 }}>
-                <li>Finish the 4 steps</li><li>Review and pay {rupee(svc.price)}</li><li>DBL checks your reports and assigns an oncologist</li><li>Your written report arrives on your dashboard and by email within {svc.time}</li>
+                <li>Finish the 4 steps and send</li><li>DBL checks your reports and assigns an oncologist</li><li>Your written report arrives on your dashboard and by email within {svc.time}</li>
               </ol>
             </aside>
           </div>

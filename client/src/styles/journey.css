@@ -71,7 +71,7 @@
 .pj-chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 12px;font-size:.85rem;font-weight:800;white-space:nowrap}
 .pj-chip::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
 .pj-chip.track,.pj-chip.done{background:#e3f6ee;color:#0d7a4e}
-.pj-chip.action,.pj-chip.unpaid,.pj-chip.draft{background:#fff3d6;color:#8a5a00}
+.pj-chip.action,.pj-chip.unpaid,.pj-chip.draft,.pj-chip.details{background:#fff3d6;color:#8a5a00}
 .pj-chip.late{background:#fde5e2;color:#b4231a}
 .pj-tag{display:inline-block;padding:4px 10px;border-radius:999px;background:var(--teal-050);color:var(--teal-deep);font-size:.9rem;font-weight:600}
 

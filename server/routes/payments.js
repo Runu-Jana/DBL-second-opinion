@@ -10,9 +10,11 @@ const express = require('express');
 const prisma = require('../db');
 const { requirePatient } = require('./auth');
 const { logActivity } = require('../lib/audit');
-const { notifyPatient, notifyCounsellors } = require('../lib/notify');
+const { notifyPatient } = require('../lib/notify');
 const { sendCaseConfirmation } = require('../lib/email');
-const { getService, SERVICES, addWorkingDays } = require('../lib/services');
+const { getService, SERVICES } = require('../lib/services');
+const { DETAILS_NEEDED } = require('../lib/caseProgress');
+const { startReview, siteUrl } = require('../lib/caseStart');
 
 const router = express.Router();
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -21,8 +23,6 @@ const keySecret = () => process.env.RAZORPAY_KEY_SECRET || '';
 const configured = () => !!(keyId() && keySecret());
 const testPayAllowed = () => !configured() && !IS_PROD;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const shortDate = (d) => `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 const METHOD = { upi: 'UPI', card: 'Card', netbanking: 'Bank Transfer', wallet: 'UPI', emi: 'Card', test: 'Card' };
 
 const hmac = (secret, data) => crypto.createHmac('sha256', secret).update(data).digest('hex');
@@ -40,19 +40,20 @@ async function ownCase(req) {
 
 // The one place a case becomes paid. Safe to call twice (verify + webhook both arrive):
 // only the call that flips paidAt from null does the follow-up work.
+// Payment comes after a short form (name, number, email, cancer type), so a newly paid case is
+// "Details Needed": the patient now sends the full details and reports, and the review (and its
+// due date) starts when they do (lib/caseStart.js). A case paid with everything already filled in
+// (the older long form ticked the consents before paying) starts straight away.
 async function markPaid(kase, { paymentId, method, orderId = null }) {
   const svc = getService(kase.service) || SERVICES.so;
   const paidAt = new Date();
-  const dueAt = addWorkingDays(paidAt, svc.workingDays);
   const claimed = await prisma.secondOpinion.updateMany({
     where: { id: kase.id, paidAt: null },
-    data: { paidAt, dueAt, status: 'Awaiting Review', amount: svc.price, razorpayPaymentId: paymentId, ...(orderId ? { razorpayOrderId: orderId } : {}) },
+    data: { paidAt, status: DETAILS_NEEDED, amount: svc.price, razorpayPaymentId: paymentId, ...(orderId ? { razorpayOrderId: orderId } : {}) },
   });
-  const fresh = await prisma.secondOpinion.findUnique({ where: { id: kase.id } });
+  let fresh = await prisma.secondOpinion.findUnique({ where: { id: kase.id } });
   if (!claimed.count) return { already: true, kase: fresh };
 
-  // Its reports now join the counsellor queue.
-  await prisma.report.updateMany({ where: { caseId: kase.id, status: 'Draft' }, data: { status: 'Pending Review' } });
   const exists = paymentId ? await prisma.invoice.findFirst({ where: { razorpayPaymentId: paymentId } }) : null;
   if (!exists) {
     await prisma.invoice.create({
@@ -64,15 +65,19 @@ async function markPaid(kase, { paymentId, method, orderId = null }) {
       },
     });
   }
-  await notifyPatient(kase.patientUhid, { kind: 'case', title: 'Payment received. Your case is with DBL.',
-    body: `${svc.name} · ${kase.caseNo}. Your report is due by ${shortDate(dueAt)}.`, link: `/dashboard/cases/${kase.id}` });
-  await notifyCounsellors({ kind: 'case', title: `New paid case: ${kase.patientName}`,
-    body: `${svc.name} · ${kase.caseNo} · due ${shortDate(dueAt)}. Please check the reports.`, link: null });
   logActivity(null, { kind: 'activity', actor: kase.patientName, action: `Paid ₹${svc.price} for ${svc.name}`, target: kase.caseNo, category: 'Payment' });
-  const patient = await prisma.patient.findFirst({ where: { uhid: kase.patientUhid } });
-  const base = process.env.PUBLIC_URL || 'https://www.dblhealthcare.com';
-  sendCaseConfirmation({ to: patient && patient.email, name: kase.patientName, caseNo: kase.caseNo, service: svc.name, amount: svc.price, due: shortDate(dueAt), url: `${base}/dashboard/cases/${kase.id}` })
-    .catch((e) => console.error('case confirmation email failed:', e.message));
+
+  if (kase.consentAt) {
+    fresh = await startReview(fresh);
+  } else {
+    const detailsLink = `/dashboard/cases/${kase.id}/details`;
+    await notifyPatient(kase.patientUhid, { kind: 'case', title: "Payment received. Next: the patient's details",
+      body: `${svc.name} · ${kase.caseNo}. Add the patient's details and reports so the oncologist can start.`, link: detailsLink });
+    const patient = await prisma.patient.findFirst({ where: { uhid: kase.patientUhid } });
+    sendCaseConfirmation({ to: patient && patient.email, name: kase.patientName, caseNo: kase.caseNo, service: svc.name, amount: svc.price,
+      due: null, url: `${siteUrl()}${detailsLink}` })
+      .catch((e) => console.error('payment receipt email failed:', e.message));
+  }
   return { already: false, kase: fresh };
 }
 
@@ -87,7 +92,7 @@ router.post('/cases/:id/order', requirePatient, async (req, res) => {
     const c = await ownCase(req);
     if (!c) return res.status(404).json({ error: 'Case not found.' });
     if (c.paidAt) return res.status(409).json({ error: 'This case is already paid for.', ...paidView(c) });
-    if (c.status !== 'Awaiting Payment') return res.status(409).json({ error: 'Please finish your case details first.' });
+    if (c.status !== 'Awaiting Payment') return res.status(409).json({ error: 'Please fill in the short form first.' });
     if (!configured()) return res.status(503).json({ error: 'Online payment is not set up yet. Please contact us on WhatsApp.', testPay: testPayAllowed() });
     const svc = getService(c.service) || SERVICES.so;
     const resp = await fetch('https://api.razorpay.com/v1/orders', {
@@ -127,7 +132,7 @@ router.post('/cases/:id/test-pay', requirePatient, async (req, res) => {
     const c = await ownCase(req);
     if (!c) return res.status(404).json({ error: 'Case not found.' });
     if (c.paidAt) return res.json(paidView(c));
-    if (c.status !== 'Awaiting Payment') return res.status(409).json({ error: 'Please finish your case details first.' });
+    if (c.status !== 'Awaiting Payment') return res.status(409).json({ error: 'Please fill in the short form first.' });
     const { kase } = await markPaid(c, { paymentId: `test_${c.id}_${Date.now()}`, method: (req.body && req.body.method) || 'upi' });
     res.json(paidView(kase));
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not record the test payment.' }); }

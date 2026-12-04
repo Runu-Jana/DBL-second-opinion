@@ -2,7 +2,6 @@
 // only), the sticky "Get a Second Opinion" bar on phones, and the emergency line.
 import { Link } from 'react-router-dom';
 import { useLang } from '../i18n.jsx';
-import { useAuth } from '../context/AuthContext.jsx';
 
 // TODO(client): replace with DBL's WhatsApp Business number (digits only, with country code).
 export const WHATSAPP_NUMBER = '910000000000';
@@ -10,10 +9,9 @@ export const WHATSAPP_NUMBER = '910000000000';
 // Where "Get a Second Opinion" goes: the service page, which shows the price before the form.
 export const SO_PATH = '/services/second-opinion';
 
-// Start a case: signed in -> the form; signed out -> mobile sign-in first.
+// Start a case: always the short form. Signed out, it confirms the number with a code before payment.
 export function useStartPath(service = 'so') {
-  const { session } = useAuth();
-  return session ? `/start?service=${service}` : `/login?service=${service}`;
+  return `/start?service=${service}`;
 }
 
 export function WhatsAppButton() {
