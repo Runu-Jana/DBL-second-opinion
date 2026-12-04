@@ -25,10 +25,6 @@ export default function SecondOpinionPage() {
           <div className="pj-split">
             <div className="pj-stack" style={{ gap: 24 }}>
               <div className="pj-stack-s"><span className="pj-eyebrow">{t('so.eyebrow')}</span><h1 className="pj-h1">{t('so.soName')}</h1><p className="pj-soft" style={{ margin: 0, fontSize: '1.12rem' }}>{t('so.soOneLine')}</p></div>
-              <div className="pj-grid2">
-                <div className="pj-card pj-stack"><h2>{t('so.svcGood')}</h2><ul className="hm-ticks">{list(t('so.soGood')).map((g) => <li key={g}>{g}</li>)}</ul></div>
-                <div className="pj-card pj-stack"><h2>{t('so.svcNot')}</h2><ul className="hm-ticks no">{list(t('so.soNot')).map((g) => <li key={g}>{g}</li>)}</ul></div>
-              </div>
               <div className="pj-card pj-stack"><h2>{t('so.svcIncl')}</h2><ul className="hm-ticks">{list(t('so.soIncl')).map((g) => <li key={g}>{g}</li>)}</ul></div>
               <div className="pj-card pj-stack">
                 <h2>{t('so.svcReady')}</h2>

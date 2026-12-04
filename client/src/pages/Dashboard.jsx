@@ -11,6 +11,7 @@ export function nextAction(c) {
   const st = c.progress.state;
   if (st === 'draft') return ['Finish your case', `/start?service=${c.service}`];
   if (st === 'unpaid') return ['Continue to payment', `/pay/${c.id}`];
+  if (st === 'details') return ['Add details and reports', `/dashboard/cases/${c.id}/details`];
   if (st === 'action') return ['Upload the missing report', `/dashboard/cases/${c.id}?tab=docs`];
   if (st === 'done') return ['Read your report', `/dashboard/cases/${c.id}/report`];
   return ['View case progress', `/dashboard/cases/${c.id}`];

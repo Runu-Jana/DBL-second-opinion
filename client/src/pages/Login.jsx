@@ -22,6 +22,7 @@ export default function Login() {
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [devCode, setDevCode] = useState('');
+  const [sentOwner, setSentOwner] = useState('');   // the account's own email, when the number is already registered
   const [tried, setTried] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,7 +41,7 @@ export default function Login() {
     setBusy(true);
     try {
       const r = await api('/contact/otp/send', { method: 'POST', auth: false, body: JSON.stringify({ purpose: 'login', phone, email: target === 'email' ? email : undefined }) });
-      setSent(true); setWait(30); setCode(''); setDevCode(r.devCode || '');
+      setSent(true); setWait(30); setCode(''); setDevCode(r.devCode || ''); setSentOwner(r.sentTo || '');
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
 
@@ -55,7 +56,7 @@ export default function Login() {
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
 
-  const sentTo = target === 'email' ? email : `+91 ${phone}`;
+  const sentTo = sentOwner ? `${sentOwner}, the email on your account` : target === 'email' ? email : `+91 ${phone}`;
 
   return (
     <>

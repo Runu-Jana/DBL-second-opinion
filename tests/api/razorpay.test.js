@@ -38,6 +38,9 @@
   const a = await mk('Awaiting Payment', `order_A${stamp}`);
   const w = await mk('Awaiting Payment', `order_W${stamp}`);
   const d = await mk('Draft', null);
+  const c = await mk('Awaiting Payment', `order_C${stamp}`);
+  await prisma.secondOpinion.update({ where: { id: c.id }, data: { consentAt: new Date() } });
+  await prisma.report.create({ data: { patientName: patient.name, patientUhid: uhid, caseId: c.id, status: 'Draft', type: 'Biopsy', docType: 'biopsy' } });
   await prisma.report.create({ data: { patientName: patient.name, patientUhid: uhid, caseId: a.id, status: 'Draft', type: 'Biopsy', docType: 'biopsy' } });
 
   try {
@@ -53,15 +56,14 @@
     check("another case's order rejected", wrongOrder.status, 400);
     const ok = await call('POST', `/payments/cases/${a.id}/verify`, tok, { razorpay_order_id: a.razorpayOrderId, razorpay_payment_id: payId, razorpay_signature: sign(SECRET, `${a.razorpayOrderId}|${payId}`), method: 'upi' });
     check('valid signature accepted', ok.status, 200);
-    check('  case now Awaiting Review', ok.body.status, 'Awaiting Review');
+    // Paid after the short form: the full details and reports come next (client flow, 2026-12).
+    check('  case now Details Needed', ok.body.status, 'Details Needed');
     const paid = await prisma.secondOpinion.findUnique({ where: { id: a.id } });
-    const days = Math.round((new Date(paid.dueAt) - new Date(paid.paidAt)) / 86400000);
-    check('  due in 5 working days (5-7 calendar days)', days >= 5 && days <= 7, true);
-    check('  due date not on a weekend', [0, 6].includes(new Date(paid.dueAt).getDay()), false);
+    check('  no due date until the details are in', paid.dueAt, null);
     check('  amount ₹7,999', paid.amount, 7999);
     const inv = await prisma.invoice.findMany({ where: { caseId: a.id } });
     check('  one Paid invoice', inv.map((i) => [i.status, i.amount, i.method]), [['Paid', 7999, 'UPI']]);
-    check('  reports released to the desk', (await prisma.report.findFirst({ where: { caseId: a.id } })).status, 'Pending Review');
+    check('  reports stay off the desk until the details are sent', (await prisma.report.findFirst({ where: { caseId: a.id } })).status, 'Draft');
     const twice = await call('POST', `/payments/cases/${a.id}/verify`, tok, { razorpay_order_id: a.razorpayOrderId, razorpay_payment_id: payId, razorpay_signature: sign(SECRET, `${a.razorpayOrderId}|${payId}`) });
     check('verifying again is harmless', twice.status, 200);
 
@@ -77,11 +79,21 @@
     check('  method recorded as Card', (await prisma.invoice.findFirst({ where: { caseId: w.id } })).method, 'Card');
     const late = evt(a.razorpayOrderId, payId);
     const dup = await call('POST', '/payments/webhook', null, late, { 'x-razorpay-signature': sign(WH, late) });
+    console.log('\n--- a case paid with everything already filled in starts at once ---');
+    const cBody = evt(c.razorpayOrderId, `pay_C${stamp}`);
+    await call('POST', '/payments/webhook', null, cBody, { 'x-razorpay-signature': sign(WH, cBody) });
+    const cPaid = await prisma.secondOpinion.findUnique({ where: { id: c.id } });
+    check('  Awaiting Review', cPaid.status, 'Awaiting Review');
+    const days = Math.round((new Date(cPaid.dueAt) - new Date(cPaid.paidAt)) / 86400000);
+    check('  due in 5 working days (5-7 calendar days)', days >= 5 && days <= 7, true);
+    check('  due date not on a weekend', [0, 6].includes(new Date(cPaid.dueAt).getDay()), false);
+    check('  reports released to the desk', (await prisma.report.findFirst({ where: { caseId: c.id } })).status, 'Pending Review');
+
     check('webhook after verify does not double-charge', [dup.body.already, await prisma.invoice.count({ where: { caseId: a.id } })], [true, 1]);
   } catch (e) {
     fail++; console.log('FAIL  threw:', e.message);
   } finally {
-    const ids = [a.id, w.id, d.id];
+    const ids = [a.id, w.id, d.id, c.id];
     await prisma.invoice.deleteMany({ where: { caseId: { in: ids } } });
     await prisma.report.deleteMany({ where: { caseId: { in: ids } } });
     await prisma.notification.deleteMany({ where: { recipient: uhid } });

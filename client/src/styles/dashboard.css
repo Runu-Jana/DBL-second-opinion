@@ -225,6 +225,7 @@
   .dash-stats{grid-template-columns:1fr}
   .dash-duo{grid-template-columns:1fr}
   .user-name{display:none}
+  .user-chip{padding:.22rem;border-width:1px}   /* avatar only: no room for the side padding */
   /* The bell is the only way to notifications now (they are no longer in the sidebar), so it stays
      on a phone; hiding the name above frees the room for it. */
 }

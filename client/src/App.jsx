@@ -45,7 +45,8 @@ const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
 const NotFound = lazy(() => import('./pages/NotFound.jsx'));
 // Self-serve journey: mobile sign-in -> 4-step case -> pay -> track -> report.
 const Login = lazy(() => import('./pages/Login.jsx'));
-const StartCase = lazy(() => import('./pages/StartCase.jsx'));
+const QuickStart = lazy(() => import('./pages/QuickStart.jsx'));
+const CaseDetailsForm = lazy(() => import('./pages/CaseDetailsForm.jsx'));
 const Pay = lazy(() => import('./pages/Pay.jsx'));
 const Paid = lazy(() => import('./pages/Pay.jsx').then((m) => ({ default: m.Paid })));
 const CaseReport = lazy(() => import('./pages/CaseReport.jsx'));
@@ -88,7 +89,7 @@ export default function App() {
         <Route path="/upload-reports" element={<Navigate to="/services/second-opinion" replace />} />
         <Route path="/for-patients" element={<Navigate to="/services/second-opinion" replace />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/start" element={<StartCase />} />
+        <Route path="/start" element={<QuickStart />} />
         <Route path="/pay/:id" element={<Pay />} />
         <Route path="/paid/:id" element={<Paid />} />
         <Route path="/shared-report/:token" element={<SharedReport />} />
@@ -103,6 +104,7 @@ export default function App() {
         <Route path="/dashboard/opinion" element={<MyOpinion />} />
         <Route path="/dashboard/cases/:id" element={<CaseDetail />} />
         <Route path="/dashboard/cases/:id/report" element={<CaseReport />} />
+        <Route path="/dashboard/cases/:id/details" element={<CaseDetailsForm />} />
         {/* Upload and documents now live inside each case; payments and help inside Profile. */}
         <Route path="/dashboard/upload" element={<Messages tab="docs" />} />
         <Route path="/dashboard/appointments" element={<Appointments />} />

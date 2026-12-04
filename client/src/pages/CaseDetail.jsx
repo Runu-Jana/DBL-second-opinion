@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import DashboardLayout from '../components/DashboardLayout.jsx';
 import { patientApi } from '../api.js';
-import { Chip, Tracker, Ic, rupee, shortDate, timeStamp } from '../lib/journey.jsx';
+import { Chip, Tracker, Ic, rupee, shortDate, timeStamp, useCatalog } from '../lib/journey.jsx';
 
 const TABS = [['progress', 'Progress'], ['docs', 'Documents'], ['messages', 'Messages']];
 
@@ -12,6 +12,9 @@ export default function CaseDetail() {
   const [params, setParams] = useSearchParams();
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'progress';
   const setTab = (t) => setParams(t === 'progress' ? {} : { tab: t }, { replace: true });
+  const sentNow = params.get('sent') === '1';   // just sent the full details from the form
+  const { byKey } = useCatalog();
+  const byKeyTime = (k) => byKey(k.service).time;
 
   const [kase, setKase] = useState(null);
   const [err, setErr] = useState('');
@@ -63,6 +66,14 @@ export default function CaseDetail() {
   if (tab === 'progress') {
     body = (
       <>
+        {p.state === 'details' && (
+          <div className="pj-alert warn">
+            <strong>Payment received. Now add the patient&apos;s details and reports.</strong>
+            <span>The oncologist starts once we have them, and your report is due {byKeyTime(kase)} after that.</span>
+            <Link className="pj-btn primary" style={{ alignSelf: 'flex-start' }} to={`/dashboard/cases/${kase.id}/details`}>Add details and reports</Link>
+          </div>
+        )}
+        {sentNow && p.state !== 'details' && <div className="pj-alert ok" role="status"><strong>Thank you. Your case is with DBL.</strong>{kase.dueAt && <span>Your report is due by {shortDate(kase.dueAt)}.</span>}</div>}
         {unpaid ? (
           <div className="pj-alert warn">
             <strong>{p.state === 'draft' ? 'Your case is not submitted yet.' : 'Your case is waiting for payment.'}</strong>

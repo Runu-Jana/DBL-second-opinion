@@ -38,8 +38,8 @@ function useCase(id) {
 
 const Loading = () => (<><Header /><main className="pj-page"><div className="route-loading" role="status" aria-label="Loading"><span className="route-spinner" /></div></main></>);
 
-// Review and pay. Payment happens only after the case is complete, so nobody pays and then gets
-// stuck uploading. UPI first (most patients), then card, then netbanking — all through Razorpay.
+// Review and pay, straight after the short form (client flow, 2026-12); the full details and
+// reports come after payment. UPI first (most patients), then card, then netbanking — via Razorpay.
 export default function Pay() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -101,7 +101,7 @@ export default function Pay() {
         <div className="pj-wrap">
           <div className="pj-split">
             <div className="pj-stack" style={{ gap: 20 }}>
-              <Link className="pj-back" to={`/start?service=${kase.service}`}>{Ic.back}Edit your case</Link>
+              <Link className="pj-back" to={`/start?service=${kase.service}`}>{Ic.back}Edit your details</Link>
               <div className="pj-stack-s"><span className="pj-eyebrow">{kase.serviceName}</span><h1 className="pj-h1">Review and pay</h1></div>
               <div className="pj-card pj-stack">
                 <h2>Your case</h2>
@@ -109,15 +109,14 @@ export default function Pay() {
                   <div><dt>Case ID</dt><dd>{kase.caseNo}</dd></div>
                   <div><dt>Patient</dt><dd>{kase.patientName || '—'}</dd></div>
                   <div><dt>Cancer type</dt><dd>{kase.cancerType || '—'}</dd></div>
-                  <div><dt>Reports</dt><dd>{kase.files.length} uploaded</dd></div>
                 </dl>
-                {kase.files.length > 0 && <div className="pj-row" style={{ gap: 8 }}>{kase.files.map((x) => <span key={x.id} className="pj-tag">{x.name}</span>)}</div>}
+                <p className="pj-hint" style={{ margin: 0 }}>After payment you add the patient&apos;s full details and upload the reports.</p>
               </div>
             </div>
             <aside className="pj-card lift pj-stack pj-sticky">
               <div className="pj-stack-s">
                 <div className="pj-sumline"><span className="pj-soft">{kase.serviceName}</span><span>{rupee(kase.price)}</span></div>
-                <div className="pj-sumline"><span className="pj-soft">Report due</span><span>within {byKey(kase.service).time}</span></div>
+                <div className="pj-sumline"><span className="pj-soft">Report due</span><span>{byKey(kase.service).time} after your reports</span></div>
                 <div style={{ height: 1, background: 'var(--line)', margin: '6px 0' }} />
                 <div className="pj-sumline" style={{ alignItems: 'baseline' }}><strong>Total</strong><span className="pj-price">{rupee(kase.price)}</span></div>
               </div>
@@ -154,9 +153,35 @@ export default function Pay() {
 export function Paid() {
   const { id } = useParams();
   const { kase, err } = useCase(id);
+  const { byKey } = useCatalog();
   if (err) return (<><Header /><main className="pj-page"><div className="pj-wrap pj-narrow"><div className="pj-alert bad">{err}</div></div></main></>);
   if (!kase) return <Loading />;
   if (!kase.paidAt) return (<><Header /><main className="pj-page"><div className="pj-wrap pj-narrow"><div className="pj-card pj-stack pj-empty"><h1 className="pj-h1">Not paid yet</h1><Link className="pj-btn primary" to={`/pay/${kase.id}`}>Go to payment</Link></div></div></main></>);
+  // Paid after the short form: the full details and reports come next.
+  if (kase.status === 'Details Needed') return (
+    <>
+      <Header />
+      <main className="pj-page">
+        <div className="pj-wrap" style={{ maxWidth: 780 }}>
+          <div className="pj-stack" style={{ gap: 22, alignItems: 'center', textAlign: 'center' }}>
+            <span className="pj-icon-round big">{Ic.check}</span>
+            <h1 className="pj-h1">Payment received. One more step.</h1>
+            <p className="pj-soft" style={{ margin: 0, fontSize: '1.1rem' }}>Now add the patient&apos;s details and upload the reports. Your written report arrives within <strong style={{ color: 'var(--ink)' }}>{byKey(kase.service).time}</strong> of that.</p>
+            <div className="pj-card" style={{ width: '100%', textAlign: 'left' }}>
+              <dl className="pj-kv">
+                <div><dt>Case ID</dt><dd>{kase.caseNo}</dd></div>
+                <div><dt>Service</dt><dd>{kase.serviceName}</dd></div>
+                <div><dt>Paid</dt><dd>{rupee(kase.price)}</dd></div>
+                <div><dt>Receipt</dt><dd>By email and in your Profile</dd></div>
+              </dl>
+            </div>
+            <Link className="pj-btn primary block" to={`/dashboard/cases/${kase.id}/details`}>Add details and reports</Link>
+            <span className="pj-muted pj-small">You can also do this later from My Cases.</span>
+          </div>
+        </div>
+      </main>
+    </>
+  );
   return (
     <>
       <Header />

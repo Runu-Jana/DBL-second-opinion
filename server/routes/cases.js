@@ -1,6 +1,8 @@
-// Patient cases (/api/cases) — the self-serve journey after mobile sign-in:
-//   POST / (Draft) -> PATCH step by step -> files -> POST /:id/submit (Awaiting Payment)
-//   -> payment (routes/payments.js) -> the staff pipeline -> Delivered.
+// Patient cases (/api/cases) — the self-serve journey (client flow, 2026-12):
+//   short form (name, WhatsApp number, email, cancer type; number confirmed by code)
+//   -> POST / (Draft) -> POST /:id/checkout (Awaiting Payment) -> payment (routes/payments.js)
+//   -> Details Needed -> PATCH step by step + files -> POST /:id/submit (Awaiting Review, due date set)
+//   -> the staff pipeline -> Delivered.
 // A patient only ever sees and touches cases carrying their own uhid.
 const express = require('express');
 const prisma = require('../db');
@@ -9,7 +11,8 @@ const { requirePatient, JWT_SECRET } = require('./auth');
 const { logActivity } = require('../lib/audit');
 const { notifyDoctor, notifyCounsellors } = require('../lib/notify');
 const { SERVICES, DOC_TYPES, getService } = require('../lib/services');
-const { progress, PRE_PAYMENT } = require('../lib/caseProgress');
+const { progress, PRE_PAYMENT, DETAILS_NEEDED, NOT_STARTED } = require('../lib/caseProgress');
+const { startReview } = require('../lib/caseStart');
 const { reportUploader } = require('./upload');
 const { isPlaceholderName } = require('./contact');
 const { buildReportPdf, pdfFileName } = require('../lib/reportPdf');
@@ -21,8 +24,9 @@ const today = () => { const n = new Date(); return `${n.getDate()} ${MONTHS[n.ge
 const SEXES = ['Female', 'Male', 'Other'];
 const DOC_LABEL = { biopsy: 'Biopsy / Histopathology', scan: 'Scan report', blood: 'Blood report', plan: 'Treatment plan', genetic: 'Genetic test', prescription: 'Prescription', other: 'Other document' };
 
-const isDraft = (c) => c.status === 'Draft';
-const editable = (c) => PRE_PAYMENT.includes(c.status);
+// The patient can still change details and reports until the case goes to the DBL team.
+const editable = (c) => NOT_STARTED.includes(c.status);
+const looksEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 // Load a case and make sure it belongs to the signed-in patient.
 async function ownCase(req) {
@@ -71,6 +75,7 @@ function view(c, files = [], extra = {}) {
     cancerType: c.cancerType, stage: c.stage, hospital: c.hospital, treatment: c.treatment,
     question: c.patientQuestions || '',
     consented: !!c.consentAt,
+    termsAccepted: !!c.termsAt,
     expert: c.expert || null,
     actionNeeded: c.actionNeeded || null,
     dueAt: c.dueAt, paidAt: c.paidAt, deliveredAt: c.deliveredAt, createdAt: c.createdAt,
@@ -262,17 +267,55 @@ router.delete('/:id/files/:fileId', requirePatient, async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not remove the file.' }); }
 });
 
-// POST /api/cases/:id/submit — all four steps complete -> ready to pay.
+// POST /api/cases/:id/checkout { name, cancerType, email, terms } — the short form before payment.
+// Only the basics are asked here; the full details and reports come after payment.
+router.post('/:id/checkout', requirePatient, async (req, res) => {
+  try {
+    const c = await ownCase(req);
+    if (!c) return res.status(404).json({ error: 'Case not found.' });
+    if (!PRE_PAYMENT.includes(c.status)) return res.status(409).json({ error: 'This case is already paid for.' });
+    const b = req.body || {};
+    const name = str(b.name).slice(0, 120);
+    const cancerType = str(b.cancerType).slice(0, 80);
+    const email = str(b.email).toLowerCase().slice(0, 160);
+    const errors = {};
+    if (name.length < 2 || isPlaceholderName(name)) errors.name = "Please enter the patient's name.";
+    if (!looksEmail(email)) errors.email = 'Please enter a valid email address.';
+    if (!cancerType) errors.cancer = 'Choose the cancer type. Pick “Other / not sure” if unsure.';
+    if (b.terms !== true) errors.terms = 'Please accept the Terms and Refund policy.';
+    if (Object.keys(errors).length) return res.status(400).json({ error: 'Please fix the highlighted details.', errors });
+
+    const svc = getService(c.service) || SERVICES.so;
+    const saved = await prisma.secondOpinion.update({
+      where: { id: c.id },
+      data: { patientName: name, cancerType, termsAt: c.termsAt || new Date(), status: 'Awaiting Payment', amount: svc.price },
+    });
+    // The account gets the real name (sign-in may have left "Patient 1234") and an email for receipts.
+    const patient = await prisma.patient.findUnique({ where: { id: req.patient.id } });
+    if (patient) {
+      const pd = {};
+      if (isPlaceholderName(patient.name)) pd.name = name;
+      if (!patient.email) pd.email = email;
+      if (!patient.cancerType) pd.cancerType = cancerType;
+      if (Object.keys(pd).length) await prisma.patient.update({ where: { id: patient.id }, data: pd });
+    }
+    res.json(view(saved, await caseFiles(saved)));
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not save your details.' }); }
+});
+
+// POST /api/cases/:id/submit — after payment, the full details and reports are in -> the case
+// goes to the DBL team and its due date is set.
 router.post('/:id/submit', requirePatient, async (req, res) => {
   try {
     const c = await ownCase(req);
     if (!c) return res.status(404).json({ error: 'Case not found.' });
-    if (!editable(c)) return res.json(view(c, await caseFiles(c)));
+    if (PRE_PAYMENT.includes(c.status)) return res.status(409).json({ error: 'Please complete the payment first.' });
+    if (c.status !== DETAILS_NEEDED) return res.json(view(c, await caseFiles(c)));
     const files = await caseFiles(c);
     const errors = validate(c, files, 4);
     if (Object.keys(errors).length) return res.status(400).json({ error: 'Please fix the highlighted details.', errors });
-    const saved = await prisma.secondOpinion.update({ where: { id: c.id }, data: { status: 'Awaiting Payment', amount: (getService(c.service) || SERVICES.so).price } });
-    res.json(view(saved, files));
+    const started = await startReview(c);
+    res.json(view(started, await caseFiles(started)));
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not submit your case.' }); }
 });
 

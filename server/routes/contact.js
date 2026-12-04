@@ -12,6 +12,8 @@ const router = express.Router();
 const STATUSES = ['New', 'Read', 'Replied', 'Archived'];
 const clean = (v) => (v && String(v).trim() ? String(v).trim() : '');
 const looksEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || ''));
+// "ra****@gmail.com": enough for the owner to recognise, not enough to learn someone's address.
+const maskEmail = (e) => { const [u, d] = String(e).split('@'); return `${u.slice(0, 2)}${'*'.repeat(Math.max(2, u.length - 2))}@${d}`; };
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 // --- OTP for the home-page registration pop-up ---
@@ -79,12 +81,22 @@ router.post('/otp/send', async (req, res) => {
     const hash = await bcrypt.hash(code, 8);
     otpStore.set(phone, { hash, name, email, expiresAt: Date.now() + OTP_TTL_MS, attempts: 0, lastSentAt: Date.now() });
 
+    // While codes go by email, a number that already has an account must get its code at the
+    // email on that account — otherwise anyone could type someone else's number with their own
+    // email and open that patient's cases.
+    let to = otpTarget() === 'email' ? email : phone;
+    let sentTo = null;
+    if (otpTarget() === 'email') {
+      const owner = await findPatientByPhone(phone);
+      if (owner && looksEmail(owner.email) && owner.email.toLowerCase() !== email) { to = owner.email; sentTo = maskEmail(owner.email); }
+    }
+
     let result;
-    try { result = await sendCode({ to: otpTarget() === 'email' ? email : phone, name: name || 'there', code }); }
+    try { result = await sendCode({ to, name: name || 'there', code }); }
     catch (e) { console.error('otp send failed:', e.message); return res.status(502).json({ error: 'Could not send the code right now. Please try again shortly.' }); }
 
     // In DEV only (never production), return the code so the flow is testable without a live number.
-    res.json({ ok: true, channel: result.channel, ...(result.dev && !IS_PROD ? { devCode: code } : {}) });
+    res.json({ ok: true, channel: result.channel, ...(sentTo ? { sentTo } : {}), ...(result.dev && !IS_PROD ? { devCode: code } : {}) });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not send the code. Please try again.' }); }
 });
 
