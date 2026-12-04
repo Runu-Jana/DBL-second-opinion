@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header.jsx';
 import { patientApi, getPatientToken } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import Picker from '../components/Picker.jsx';
 import { useCatalog, Ic, CANCERS, STAGES } from '../lib/journey.jsx';
 
 const LABELS = ['Patient', 'Reports', 'Concern', 'Review'];
@@ -61,7 +62,9 @@ export default function CaseDetailsForm() {
       .catch((e) => setErr(e.message));
   }, [session, id, navigate]);
 
-  const set = (k) => (e) => setF({ ...f, [k]: e.target ? e.target.value : e });
+  // Editing a field clears its message (they come from the server, so they cannot re-check live).
+  const unerr = (k) => setErrors((x) => { if (!x[k]) return x; const y = { ...x }; delete y[k]; return y; });
+  const set = (k) => (e) => { setF({ ...f, [k]: e.target ? e.target.value : e }); unerr(k === 'cancerType' ? 'cancer' : k); };
   const go = (n) => { setStep(n); setErrors({}); setErr(''); };
   // Each step starts at the top, where the progress bar and heading are.
   useEffect(() => { window.scrollTo(0, 0); }, [step]);
@@ -136,18 +139,14 @@ export default function CaseDetailsForm() {
             <input id="f-age" className={cls('age', 'pj-input')} type="number" inputMode="numeric" min={1} max={120} value={f.age} onChange={set('age')} />{E('age')}</div>
           <div className="pj-field"><span className="pj-label" id="l-sex">Sex</span>
             <div className="pj-pills" role="group" aria-labelledby="l-sex">
-              {SEXES.map((x) => <button type="button" key={x} className="pj-pill" aria-pressed={f.sex === x} onClick={() => setF({ ...f, sex: x })}>{x}</button>)}
+              {SEXES.map((x) => <button type="button" key={x} className="pj-pill" aria-pressed={f.sex === x} onClick={() => { setF({ ...f, sex: x }); unerr('sex'); }}>{x}</button>)}
             </div>{E('sex')}</div>
         </div>
         <div className="pj-field"><label htmlFor="f-cancer">Cancer type</label>
-          <select id="f-cancer" className={cls('cancer', 'pj-select')} value={f.cancerType} onChange={set('cancerType')}>
-            <option value="">Choose cancer type</option>
-            {CANCERS.map((c) => <option key={c}>{c}</option>)}
-            {f.cancerType && !CANCERS.includes(f.cancerType) && <option>{f.cancerType}</option>}
-          </select>{E('cancer')}</div>
+          <Picker id="f-cancer" value={f.cancerType} onChange={set('cancerType')} options={CANCERS} placeholder="Choose cancer type" invalid={!!errors.cancer} searchable />{E('cancer')}</div>
         <div className="pj-grid2">
           <div className="pj-field"><label htmlFor="f-stage">Stage <span className="pj-opt">(optional)</span></label>
-            <select id="f-stage" className="pj-select" value={f.stage} onChange={set('stage')}>{STAGES.map((c) => <option key={c}>{c}</option>)}{f.stage && !STAGES.includes(f.stage) && <option>{f.stage}</option>}</select></div>
+            <Picker id="f-stage" value={f.stage} onChange={set('stage')} options={STAGES} /></div>
           <div className="pj-field"><label htmlFor="f-hosp">Treating hospital <span className="pj-opt">(optional)</span></label>
             <input id="f-hosp" className="pj-input" value={f.hospital} onChange={set('hospital')} /></div>
         </div>
@@ -217,7 +216,7 @@ export default function CaseDetailsForm() {
             <>I agree that DBL may use the details and reports I share, including health information, for this case. <Link to="/privacy" target="_blank">Privacy policy</Link></>,
           ].map((label, i) => (
             <label className="pj-check" key={i}>
-              <input type="checkbox" checked={consent[i]} onChange={(e) => { const c = [...consent]; c[i] = e.target.checked; setConsent(c); }} />
+              <input type="checkbox" checked={consent[i]} onChange={(e) => { const c = [...consent]; c[i] = e.target.checked; setConsent(c); if (c.every(Boolean)) unerr('consent'); }} />
               <span>{label}</span>
             </label>
           ))}
