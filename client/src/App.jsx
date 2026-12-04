@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { getPatientToken } from './api.js';
 import ScrollToTop from './components/ScrollToTop.jsx';
@@ -61,10 +61,12 @@ const RouteFallback = () => (
 // their own records.
 function HomeOrDashboard() {
   const { session, loading } = useAuth();
+  const { hash } = useLocation();
   // Only wait when there is actually a session to restore. With no stored token there is
   // nothing to load, and the public page must not flash a spinner at a first-time visitor.
   if (loading && getPatientToken()) return <RouteFallback />;
-  if (session) return <Navigate to="/dashboard" replace />;
+  // A header link to a home-page section (/#who, /#ask, /#how) shows the home page even when signed in.
+  if (session && !hash) return <Navigate to="/dashboard" replace />;
   return <Home />;
 }
 

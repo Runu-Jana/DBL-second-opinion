@@ -114,17 +114,14 @@ export default function Header({ active }) {
         </Link>
 
         <nav ref={navRef} className={'main-nav' + (open ? ' open' : '')} aria-label="Primary" onClick={() => setOpen(false)}>
-          {/* For a signed-in patient, "/" redirects to their dashboard, so a separate "Home" link
-              would just duplicate "Dashboard". Show it only to signed-out visitors. */}
-          {!session && <Link to="/" className={is('home')}>{t('nav.home')}</Link>}
-          <Link to="/oncologists" className={is('oncologists')}>{t('nav.oncologists')}</Link>
-          {/* One service on sale; the full services list stays reachable by URL only. */}
-          <Link to={SO_PATH} className={is('services')}>{t('nav.so')}</Link>
-          <Link to="/how-it-works" className={is('how')}>{t('nav.how')}</Link>
-          <Link to="/resources" className={is('resources')}>{t('nav.resources')}</Link>
-          {session && <Link to="/dashboard" className={is('dashboard')}>{t('nav.dashboard')}</Link>}
-          <Link to="/about" className={is('about')}>{t('nav.about')}</Link>
-          <Link to="/contact" className={is('contact')}>{t('nav.contact')}</Link>
+          {/* The client's reference: four links, in this order. The first, third and fourth jump to
+              sections of the home page; "Get a Second Opinion" opens the service page with the price.
+              Oncologists, Resources, About and Contact stay in the footer. */}
+          <Link to="/#who">{t('nav.whoFor')}</Link>
+          <Link to={SO_PATH} className={is('services')}>{t('nav.cta')}</Link>
+          <Link to="/#ask">{t('nav.askFree')}</Link>
+          {session && <Link to="/dashboard/cases" className={is('dashboard')}>{t('nav.myCases')}</Link>}
+          <Link to="/#how">{t('nav.how')}</Link>
         </nav>
 
         <div className="header-actions">
@@ -133,7 +130,6 @@ export default function Header({ active }) {
             ? <UserMenu session={session} logout={logout} unread={unread} />
             : <>
                 <Link className="header-login" to="/login">{t('nav.login')}</Link>
-                <Link className="btn btn-primary header-cta" to={SO_PATH}>{t('nav.cta')}</Link>
               </>}
         </div>
         <button ref={toggleRef} className="nav-toggle" aria-label="Toggle menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>

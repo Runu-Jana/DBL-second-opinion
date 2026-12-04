@@ -47,6 +47,17 @@ export default function SecondOpinionPage() {
           </div>
         </div>
       </main>
+      {/* Phones: the price card is far down the page, so keep the price and the button in a bar
+          at the bottom of the screen, as in the client's reference. */}
+      <div className="pj-mcta">
+        <div className="pj-row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
+          <span className="pj-stack-s" style={{ gap: 0, lineHeight: 1.2 }}>
+            <span className="pj-muted pj-small">{svc.time}</span>
+            <strong style={{ fontSize: 20 }}>{rupee(svc.price)}</strong>
+          </span>
+          <Link className="pj-btn primary" to={start}>{t('so.svcStart')}</Link>
+        </div>
+      </div>
       <Footer />
     </>
   );

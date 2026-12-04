@@ -14,7 +14,10 @@
     "dashboard": "Dashboard",
     "cta": "Get a Second Opinion",
     "login": "Login",
-    "so": "Second Opinion"
+    "so": "Second Opinion",
+    "whoFor": "Who It's For",
+    "askFree": "Ask Us Free",
+    "myCases": "My Cases"
   },
   "footer": {
     "quickLinks": "Quick Links",
