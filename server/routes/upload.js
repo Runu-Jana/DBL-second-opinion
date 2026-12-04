@@ -4,6 +4,7 @@
 const multer = require('multer');
 const { requireAdmin } = require('./auth');
 const prisma = require('../db');
+const { LIVE_CASE } = require('../lib/caseProgress');
 const storage = require('../lib/storage');
 const { notifyPatient, notifyCounsellors } = require('../lib/notify');
 
@@ -138,7 +139,7 @@ router.post('/report', (req, res) => {
       })));
       // Receipt matters here: files vanish into a form and nothing visibly happens otherwise.
       if (questions && patientUhid) {
-        const existing = await prisma.secondOpinion.findFirst({ where: { patientUhid } });
+        const existing = await prisma.secondOpinion.findFirst({ where: { patientUhid, ...LIVE_CASE }, orderBy: [{ createdAt: 'desc' }] });
         if (existing) {
           // A second upload adds to the question list rather than overwriting the first.
           const merged = existing.patientQuestions
@@ -166,3 +167,4 @@ router.post('/report', (req, res) => {
 });
 
 module.exports = router;
+module.exports.reportUploader = { uploadReport, store, DOC_MAX, VIDEO_MAX, REQUEST_MAX, ALLOWED_VIDEO };

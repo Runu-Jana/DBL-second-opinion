@@ -436,12 +436,9 @@ html[dir="rtl"] .lang-item,html[dir="rtl"] .hero-trust,html[dir="rtl"] .btn-stac
 }
 
 /* ---------- Responsive ---------- */
-/* Below ~1360px the full 9-item nav (now with pill highlights) no longer fits the
-   full-width bar, so collapse it into the hamburger; CTA + language switcher stay beside it. */
-@media (max-width:1360px){
-  .main-nav{display:none}
-  .nav-toggle{display:flex}
-  .header-actions{margin-left:auto}   /* nav is hidden, so push language + CTA + hamburger to the right */
+/* The nav is the reference's four links, so it fits the bar down to 900px (collapsed below). */
+@media (max-width:900px){
+  .header-actions{margin-left:auto}   /* nav is hidden, so push language + login + hamburger to the right */
 }
 @media (max-width:980px){
   .stats-grid{grid-template-columns:repeat(3,1fr);gap:1.4rem 0}

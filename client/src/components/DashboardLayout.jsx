@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { patientApi } from '../api.js';
 import Header from './Header.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -19,30 +20,30 @@ const I = {
   logout: <svg viewBox="0 0 24 24" {...s}><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" /></svg>,
 };
 
+// Four places only. Uploads and documents live inside each case, receipts and help in Profile,
+// and appointments appear once a report has been delivered.
 const NAV = [
-  { key: 'dashboard', label: 'Dashboard', icon: I.dashboard, to: '/dashboard' },
+  { key: 'dashboard', label: 'Home', icon: I.dashboard, to: '/dashboard' },
   { key: 'cases', label: 'My Cases', icon: I.cases, to: '/dashboard/cases' },
-  { key: 'upload', label: 'Upload Reports', icon: I.upload, to: '/dashboard/upload' },
-  { key: 'appointments', label: 'My Appointments', icon: I.appointments, to: '/dashboard/appointments' },
-  // Notifications live in the header bell, not here — keeping them out of the sidebar avoids a
-  // second place showing the same unread count.
-  { key: 'documents', label: 'My Documents', icon: I.documents, to: '/dashboard/documents' },
   { key: 'messages', label: 'Messages', icon: I.messages, to: '/dashboard/messages' },
-  { key: 'payments', label: 'Payments', icon: I.payments, to: '/dashboard/payments' },
-  { key: 'profile', label: 'My Profile', icon: I.profile, to: '/dashboard/profile' },
-  { key: 'help', label: 'Help Center', icon: I.help, to: '/dashboard/help' },
+  { key: 'profile', label: 'Profile', icon: I.profile, to: '/dashboard/profile' },
 ];
 
 export default function DashboardLayout({ active = 'dashboard', children }) {
-  const { session, loading, logout, setAuthOpen } = useAuth();
+  const { session, loading, logout } = useAuth();
   const navigate = useNavigate();
   const doLogout = () => { logout(); navigate('/'); };
+  const [unreadMsgs, setUnreadMsgs] = useState(0);
+  useEffect(() => {
+    if (!session) return;
+    patientApi('/cases').then((r) => setUnreadMsgs(Number(r.unread) || 0)).catch(() => {});
+  }, [session, active]);
 
   // Wait for the token-restore fetch to finish before deciding — otherwise we'd bounce
   // a logged-in patient to the home page during the brief async session load.
   useEffect(() => {
-    if (!loading && !session) { setAuthOpen(true); navigate('/'); }
-  }, [loading, session, setAuthOpen, navigate]);
+    if (!loading && !session) navigate('/login?next=' + encodeURIComponent(window.location.pathname + window.location.search), { replace: true });
+  }, [loading, session, navigate]);
   if (loading) return null;
   if (!session) return null;
 
@@ -56,6 +57,7 @@ export default function DashboardLayout({ active = 'dashboard', children }) {
               <Link key={it.key} to={it.to} className={'dash-nav-item' + (it.key === active ? ' active' : '')}>
                 <span className="dash-nav-ico">{it.icon}</span>
                 <span className="dash-nav-label">{it.label}</span>
+                {it.key === 'messages' && unreadMsgs > 0 && <span className="dash-nav-badge" aria-label={`${unreadMsgs} unread`}>{unreadMsgs}</span>}
               </Link>
             ))}
           </nav>

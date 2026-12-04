@@ -8,6 +8,7 @@ import './styles/pages.css';
 import './styles/dashboard.css';
 import './styles/admin-dash.css';
 import './styles/report.css';
+import './styles/journey.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

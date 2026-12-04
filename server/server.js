@@ -22,6 +22,8 @@ const counsellorRouter = require('./routes/counsellor');
 const patientPortalRouter = require('./routes/patient');
 const doctorApplicationsRouter = require('./routes/doctorApplications');
 const contactRouter = require('./routes/contact');
+const casesRouter = require('./routes/cases');
+const paymentsRouter = require('./routes/payments');
 const messagesRouter = require('./routes/messages');
 const notificationsRouter = require('./routes/notifications');
 const profilesRouter = require('./routes/profiles');
@@ -51,6 +53,8 @@ app.use(helmet({
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
 app.use(cors({ origin: ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS : true }));
 
+// Razorpay signs the exact bytes it sends, so the webhook needs the raw body, not parsed JSON.
+app.use('/api/payments/webhook', express.raw({ type: '*/*', limit: '1mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 // Throttle sensitive endpoints per IP against brute force / abuse (and API-cost blowouts).
@@ -66,6 +70,8 @@ app.use('/api/auth', limiter(15 * 60 * 1000, 40));         // login / signup / f
 app.use('/api/contact/otp', limiter(10 * 60 * 1000, 12));  // WhatsApp OTP (cost + spam)
 app.use('/api/chat', limiter(60 * 1000, 20));              // AI chat (Anthropic cost)
 app.use('/api/upload', limiter(15 * 60 * 1000, 30));   // public report uploads (memory + storage cost)
+app.use('/api/cases', limiter(15 * 60 * 1000, 300));   // signed-in case form (file uploads)
+app.use('/api/contact/ask', limiter(60 * 60 * 1000, 5));   // free "Ask us" box (spam)
 
 // ---- API ----
 app.use('/api/oncologists', oncologistsRouter);
@@ -80,7 +86,9 @@ app.use('/api/appointments', appointmentsRouter);
 app.use('/api/consultations', consultationsRouter);
 app.use('/api/doctor', doctorRouter);
 app.use('/api/counsellor', counsellorRouter);
+app.use('/api/cases', casesRouter);
 app.use('/api/portal', patientPortalRouter);
+app.use('/api/payments', paymentsRouter);
 app.use('/api/doctor-applications', doctorApplicationsRouter);
 app.use('/api/contact', contactRouter);
 app.use('/api/messages', messagesRouter);
@@ -135,7 +143,7 @@ app.get('/robots.txt', (req, res) => {
 });
 
 // Public, indexable pages. Login-gated areas (admin/doctor/dashboard) are intentionally omitted.
-const STATIC_PAGES = ['/', '/oncologists', '/services', '/how-it-works', '/upload-reports', '/pricing', '/contact', '/resources', '/about', '/privacy', '/terms'];
+const STATIC_PAGES = ['/', '/services/second-opinion', '/oncologists', '/how-it-works', '/contact', '/resources', '/about', '/privacy', '/terms'];
 
 app.get('/sitemap.xml', async (req, res) => {
   const base = baseUrl(req);

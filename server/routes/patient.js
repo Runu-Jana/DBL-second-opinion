@@ -44,13 +44,21 @@ router.put('/me', requirePatient, async (req, res) => {
   try {
     const b = req.body || {};
     const str = (v) => (v !== undefined && v !== null && String(v).trim() !== '' ? String(v).trim() : null);
-    const data = {
-      name: str(b.name) || req.patient.name,
-      phone: str(b.phone),
-      city: str(b.city),
-      gender: str(b.gender),
-      age: Number.isFinite(+b.age) && b.age !== '' && b.age !== null ? parseInt(b.age, 10) : null,
-    };
+    // Only fields that were sent change. The mobile number is the sign-in identity for OTP
+    // accounts, so a form that leaves it out must not wipe it.
+    const data = { name: str(b.name) || req.patient.name };
+    if ('phone' in b) data.phone = str(b.phone);
+    if ('city' in b) data.city = str(b.city);
+    if ('gender' in b) data.gender = str(b.gender);
+    if ('age' in b) data.age = Number.isFinite(+b.age) && b.age !== '' && b.age !== null ? parseInt(b.age, 10) : null;
+    if ('email' in b) {
+      // Email is where receipts and "report ready" go. It can be added or changed only on accounts
+      // that do not sign in with it (no password), so this can never lock anyone out.
+      const current = await prisma.patient.findUnique({ where: { id: req.patient.id } });
+      const email = str(b.email);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Please enter a valid email address.' });
+      if (current && !current.password) data.email = email ? email.toLowerCase() : null;
+    }
     const updated = await prisma.patient.update({ where: { id: req.patient.id }, data });
     logActivity(null, { kind: 'audit', actor: updated.name, action: 'Updated own profile', target: `Patient · ${updated.name}`, category: 'Patient' });
     res.json({ patient: publicPatient(updated) });

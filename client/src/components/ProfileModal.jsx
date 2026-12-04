@@ -181,7 +181,7 @@ function PatientBody({ d, api, on401, reload }) {
                 {report ? (
                   <div className="prof-report-frame">
                     <OpinionReport data={report} editable onChange={setReport}
-                      patient={{ name: p.name, age: p.age, gender: p.gender }} caseId={p.uhid} doctor={k.expert} date={new Date()} />
+                      patient={{ name: p.name, age: p.age, gender: p.gender }} caseId={k.caseNo || p.uhid} service={k.service || 'so'} question={k.patientQuestions} doctor={k.expert} date={new Date()} />
                   </div>
                 ) : (
                   <pre className="cns-ai">{k.doctorOpinion || 'No report content was submitted.'}</pre>
@@ -203,7 +203,7 @@ function PatientBody({ d, api, on401, reload }) {
                 </div>
                 {revising && <p className="cns-muted">Edit any section, then send the revised opinion. The patient is notified again and their &ldquo;read&rdquo; mark is cleared.</p>}
                 {report
-                  ? <div className="prof-report-frame"><OpinionReport data={report} editable={revising} onChange={setReport} patient={{ name: p.name, age: p.age, gender: p.gender }} caseId={p.uhid} doctor={k.expert} date={k.deliveredAt} /></div>
+                  ? <div className="prof-report-frame"><OpinionReport data={report} editable={revising} onChange={setReport} patient={{ name: p.name, age: p.age, gender: p.gender }} caseId={k.caseNo || p.uhid} service={k.service || 'so'} question={k.patientQuestions} doctor={k.expert} date={k.deliveredAt} /></div>
                   : <pre className="cns-ai">{k.doctorOpinion}</pre>}
                 {revising && (
                   <div className="cns-row" style={{ marginTop: '.6rem' }}>
@@ -233,7 +233,7 @@ function PatientBody({ d, api, on401, reload }) {
                 </div>
                 <div className="orp-fs-body">
                   <OpinionReport data={report} editable={editing} onChange={setReport}
-                    patient={{ name: p.name, age: p.age, gender: p.gender }} caseId={p.uhid} doctor={k.expert} date={editing ? new Date() : k.deliveredAt} />
+                    patient={{ name: p.name, age: p.age, gender: p.gender }} caseId={k.caseNo || p.uhid} service={k.service || 'so'} question={k.patientQuestions} doctor={k.expert} date={editing ? new Date() : k.deliveredAt} />
                 </div>
                 {note && <p className="orp-fs-note">{note}</p>}
               </div>

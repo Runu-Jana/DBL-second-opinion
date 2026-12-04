@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { SO_PATH } from './JourneyBits.jsx';
 import { useLang } from '../i18n.jsx';
 import LanguageSwitcher from './LanguageSwitcher.jsx';
 
@@ -80,7 +81,7 @@ function NavDropdown({ label, active, items }) {
 }
 
 export default function Header({ active }) {
-  const { requestUpload, session, logout, setAuthOpen, unread } = useAuth();
+  const { session, logout, unread } = useAuth();
   const { t } = useLang();
   const [open, setOpen] = useState(false);
   const navRef = useRef(null);
@@ -113,17 +114,14 @@ export default function Header({ active }) {
         </Link>
 
         <nav ref={navRef} className={'main-nav' + (open ? ' open' : '')} aria-label="Primary" onClick={() => setOpen(false)}>
-          {/* For a signed-in patient, "/" redirects to their dashboard, so a separate "Home" link
-              would just duplicate "Dashboard". Show it only to signed-out visitors. */}
-          {!session && <Link to="/" className={is('home')}>{t('nav.home')}</Link>}
-          <Link to="/oncologists" className={is('oncologists')}>{t('nav.oncologists')}</Link>
-          <Link to="/services" className={is('services')}>{t('nav.services')}</Link>
-          <NavDropdown label={t('nav.patients')} active={active === 'patients' || active === 'how'}
-            items={[{ to: '/how-it-works', label: t('nav.how') }, { to: '/for-patients', label: t('nav.upload') }]} />
-          <Link to="/resources" className={is('resources')}>{t('nav.resources')}</Link>
-          {session && <Link to="/dashboard" className={is('dashboard')}>{t('nav.dashboard')}</Link>}
-          <Link to="/about" className={is('about')}>{t('nav.about')}</Link>
-          <Link to="/contact" className={is('contact')}>{t('nav.contact')}</Link>
+          {/* The client's reference: four links, in this order. The first, third and fourth jump to
+              sections of the home page; "Get a Second Opinion" opens the service page with the price.
+              Oncologists, Resources, About and Contact stay in the footer. */}
+          <Link to="/#who">{t('nav.whoFor')}</Link>
+          <Link to={SO_PATH} className={is('services')}>{t('nav.cta')}</Link>
+          <Link to="/#ask">{t('nav.askFree')}</Link>
+          {session && <Link to="/dashboard/cases" className={is('dashboard')}>{t('nav.myCases')}</Link>}
+          <Link to="/#how">{t('nav.how')}</Link>
         </nav>
 
         <div className="header-actions">
@@ -131,8 +129,7 @@ export default function Header({ active }) {
           {session
             ? <UserMenu session={session} logout={logout} unread={unread} />
             : <>
-                <button type="button" className="header-login" onClick={() => setAuthOpen(true)}>{t('nav.login')}</button>
-                <button type="button" className="btn btn-primary header-cta" onClick={requestUpload}>{t('nav.cta')}</button>
+                <Link className="header-login" to="/login">{t('nav.login')}</Link>
               </>}
         </div>
         <button ref={toggleRef} className="nav-toggle" aria-label="Toggle menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>

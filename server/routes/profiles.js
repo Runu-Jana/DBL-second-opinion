@@ -9,6 +9,7 @@
 // doctor-patient conversation, which no other role should see in full.
 const express = require('express');
 const prisma = require('../db');
+const { LIVE_CASE } = require('../lib/caseProgress');
 const { requireAdmin } = require('./auth');
 const { splitCategories } = require('../lib/categories');
 
@@ -27,7 +28,7 @@ router.get('/patient/:id', requireAdmin, async (req, res) => {
 
     const [documents, kase, messages, appointments, invoices] = await Promise.all([
       prisma.report.findMany({ where: byPatient, orderBy: [{ createdAt: 'desc' }] }),
-      prisma.secondOpinion.findFirst({ where: byPatient }),
+      prisma.secondOpinion.findFirst({ where: { AND: [byPatient, LIVE_CASE] }, orderBy: [{ createdAt: 'desc' }] }),
       prisma.message.findMany({ where: byPatient, orderBy: [{ createdAt: 'asc' }] }),
       prisma.appointment.findMany({ where: byPatient, orderBy: [{ createdAt: 'desc' }], take: 10 }),
       prisma.invoice.findMany({ where: byPatient, orderBy: [{ createdAt: 'desc' }], take: 10 }),

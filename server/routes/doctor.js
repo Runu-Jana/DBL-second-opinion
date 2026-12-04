@@ -1,6 +1,7 @@
 // Doctor Portal API — a logged-in doctor sees ONLY their own patients & reports.
 const express = require('express');
 const prisma = require('../db');
+const { LIVE_CASE } = require('../lib/caseProgress');
 const { requireDoctor } = require('./auth');
 const { logActivity } = require('../lib/audit');
 const { draftOpinion, configured: aiConfigured } = require('../lib/opinionAI');
@@ -20,7 +21,7 @@ const safeParse = (s) => { try { return s ? JSON.parse(s) : null; } catch { retu
 // actually assigned — the id in the URL is never trusted on its own.
 async function ownCase(req) {
   const uhid = String(req.params.uhid || '').trim();
-  const kase = await prisma.secondOpinion.findFirst({ where: { patientUhid: uhid } });
+  const kase = await prisma.secondOpinion.findFirst({ where: { patientUhid: uhid, ...LIVE_CASE }, orderBy: [{ createdAt: 'desc' }] });
   if (!kase || kase.expert !== req.doctor.name) return null;
   return kase;
 }
@@ -80,7 +81,7 @@ router.get('/cases', requireDoctor, async (req, res) => {
     });
     const uhids = [...new Set(mine.map((r) => r.patientUhid).filter(Boolean))];
     const cases = uhids.length
-      ? await prisma.secondOpinion.findMany({ where: { patientUhid: { in: uhids } } })
+      ? await prisma.secondOpinion.findMany({ where: { patientUhid: { in: uhids }, ...LIVE_CASE }, orderBy: [{ createdAt: 'desc' }] })
       : [];
 
     const byPatient = new Map();
@@ -128,7 +129,7 @@ router.get('/cases', requireDoctor, async (req, res) => {
 router.get('/cases/:uhid', requireDoctor, async (req, res) => {
   try {
     const uhid = String(req.params.uhid || '').trim();
-    const kase = await prisma.secondOpinion.findFirst({ where: { patientUhid: uhid } });
+    const kase = await prisma.secondOpinion.findFirst({ where: { patientUhid: uhid, ...LIVE_CASE }, orderBy: [{ createdAt: 'desc' }] });
     if (!kase || kase.expert !== req.doctor.name) return res.status(404).json({ error: 'Case not found.' });
     const [patient, documents] = await Promise.all([
       prisma.patient.findFirst({ where: { uhid } }),
@@ -161,6 +162,8 @@ router.get('/cases/:uhid', requireDoctor, async (req, res) => {
       documents,
       counsellor: kase.counsellor,
       patientQuestions: kase.patientQuestions,
+      service: kase.service || 'so',   // which report layout the patient will get
+      caseNo: kase.caseNo,
       counsellorReport: kase.counsellorReport,
       cancerType: kase.cancerType,
       priority: kase.priority,
