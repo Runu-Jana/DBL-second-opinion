@@ -139,7 +139,7 @@ export default function Pay() {
               ) : (
                 <button type="button" className="pj-btn primary block" onClick={pay} disabled={paying}>{paying ? 'Opening payment…' : `Pay ${rupee(kase.price)}`}</button>
               )}
-              <span className="pj-row pj-muted pj-small" style={{ gap: 8, flexWrap: 'nowrap' }}>{Ic.lock}Secure payment by Razorpay. You can check everything before paying.</span>
+              <span className="pj-row pj-muted pj-small" style={{ gap: 8, flexWrap: 'nowrap' }}>{Ic.lock}<span>Secure payment by Razorpay. See our <Link to="/refund-policy" target="_blank" style={{ color: 'var(--teal-dark)', fontWeight: 700 }}>refund policy</Link>.</span></span>
               <a className="pj-small" style={{ textAlign: 'center', fontWeight: 700, color: 'var(--teal-dark)' }} href={WHATSAPP} target="_blank" rel="noopener noreferrer">Need help? WhatsApp us</a>
             </aside>
           </div>

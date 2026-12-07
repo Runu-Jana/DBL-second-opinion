@@ -18,7 +18,7 @@ const socials = [
 const COLS = [
   { h: 'footer.quickLinks', links: [['nav.about', '/#about'], ['footer.ourServices', '/services/second-opinion'], ['nav.patients', '/how-it-works']] },
   { h: 'nav.resources', links: [['footer.cancerGuide', '/resources'], ['footer.patientStories', '/resources'], ['footer.news', '/resources'], ['footer.blogs', '/resources'], ['footer.videos', '/resources']] },
-  { h: 'footer.support', links: [['footer.help', '/contact'], ['footer.faqs', '/#faq'], ['nav.contact', '/contact'], ['footer.terms', '/terms'], ['footer.privacy', '/privacy'], ['footer.doctorLogin', '/doctor']] },
+  { h: 'footer.support', links: [['footer.help', '/contact'], ['footer.faqs', '/#faq'], ['nav.contact', '/contact'], ['footer.terms', '/terms'], ['footer.refund', '/refund-policy'], ['footer.privacy', '/privacy'], ['footer.doctorLogin', '/doctor']] },
 ];
 
 export default function Footer() {

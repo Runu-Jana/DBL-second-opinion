@@ -70,6 +70,7 @@ const SECTIONS = [
       'Certain Services may be subject to fees, which will be disclosed to you before you incur them. Fees are payable through the payment methods made available on the platform. Unless expressly stated otherwise or required by applicable law, fees are non-refundable once a consultation or review has been delivered.',
       'If a paid Service cannot be delivered for reasons attributable to us, we will, at our discretion, re-perform the Service or provide a refund. Honorarium and payout terms for panel doctors are governed by a separate agreement.',
     ],
+    note: 'When you can cancel and get your money back, and how long it takes, is set out in our Refund & Cancellation Policy at dblhealthcare.com/refund-policy.',
   },
   {
     h: '10. Intellectual Property',
@@ -186,7 +187,8 @@ export default function TermsConditions() {
                 Questions about these Terms? Reach us at{' '}
                 <a href="mailto:legal@dblhealthcare.com">legal@dblhealthcare.com</a> or through our{' '}
                 <Link to="/contact">Contact page</Link>. See also our{' '}
-                <Link to="/privacy">Privacy Policy</Link>.
+                <Link to="/privacy">Privacy Policy</Link> and{' '}
+                <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link>.
               </p>
             </div>
           </div>
