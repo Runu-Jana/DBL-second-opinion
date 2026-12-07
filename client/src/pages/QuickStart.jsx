@@ -163,7 +163,7 @@ export default function QuickStart() {
 
               <label className="pj-check">
                 <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
-                <span>I agree to the <Link to="/terms" target="_blank">Terms, including the refund policy</Link>, and the <Link to="/privacy" target="_blank">Privacy policy</Link>.</span>
+                <span>I agree to the <Link to="/terms" target="_blank">Terms</Link>, the <Link to="/refund-policy" target="_blank">Refund policy</Link> and the <Link to="/privacy" target="_blank">Privacy policy</Link>.</span>
               </label>
               {E('terms')}
 
