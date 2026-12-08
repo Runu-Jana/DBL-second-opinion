@@ -91,7 +91,13 @@ router.post('/doctor-login', async (req, res) => {
    A newly-created doctor has NO password. They receive a one-time link and choose
    their own; email is their username. Tokens are stateless JWTs (same pattern as
    the patient reset) so no extra DB columns are needed. ------------------------ */
-const linkOrigin = (req) => req.headers.origin || process.env.PUBLIC_URL || '';
+// Links in emails (password set/reset, invites) are built from PUBLIC_URL only. Using the
+// request's Origin header let anyone send a real reset email whose link pointed at their own
+// site and so capture the token. Outside production, the Origin is used when PUBLIC_URL is unset
+// so local testing still gets working links.
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const linkOrigin = (req) => process.env.PUBLIC_URL
+  || (process.env.NODE_ENV !== 'production' && req && LOCAL_ORIGIN.test(req.headers.origin || '') && req.headers.origin) || '';
 const publicDoctor = (s) => ({ id: s.id, name: s.name, email: s.email, role: s.role, department: s.department });
 
 // Fingerprint of the account's CURRENT password state. It's embedded in every
@@ -179,13 +185,17 @@ router.post('/patient-signup', async (req, res) => {
 
     let patient = await prisma.patient.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } });
     if (patient && patient.password) return res.status(409).json({ error: 'An account with this email already exists. Please log in.' });
-    const hash = await bcrypt.hash(password, 10);
     if (patient) {
-      patient = await prisma.patient.update({ where: { id: patient.id }, data: { password: hash, name: patient.name || name, email } });
-    } else {
-      const uhid = 'DBL' + (100000 + Math.floor(Math.random() * 900000));
-      patient = await prisma.patient.create({ data: { name, email, password: hash, uhid, status: 'New Patient' } });
+      // An account made by an earlier upload or code sign-in: typing its email must never be enough
+      // to take it over. Email the owner a "set your password" link instead.
+      const token = jwt.sign({ id: patient.id, email: patient.email, purpose: 'pwreset', pw: pwFingerprint(patient) }, JWT_SECRET, { expiresIn: '30m' });
+      const url = `${linkOrigin(req)}/reset-password?token=${encodeURIComponent(token)}`;
+      sendPasswordReset({ to: patient.email, name: patient.name, url, firstTime: true }).catch((e) => console.error('set-password email failed:', e.message));
+      return res.status(409).json({ error: 'You already have an account with this email. We have emailed you a link to set your password, or sign in with a code instead.' });
     }
+    const hash = await bcrypt.hash(password, 10);
+    const uhid = 'DBL' + (100000 + crypto.randomInt(900000));
+    patient = await prisma.patient.create({ data: { name, email, password: hash, uhid, status: 'New Patient' } });
     logActivity(null, { kind: 'activity', actor: patient.name, action: `New patient account: ${patient.name}`, category: 'Patient' });
     const token = jwt.sign({ id: patient.id, uhid: patient.uhid, name: patient.name, email: patient.email, role: 'patient' }, JWT_SECRET, { expiresIn: SESSION_TTL });
     res.status(201).json({ token, patient: publicPatient(patient) });
@@ -219,9 +229,8 @@ router.post('/patient-forgot', async (req, res) => {
     const firstTime = !!(patient && !patient.password);
     let devResetUrl;
     if (patient) {
-      const token = jwt.sign({ id: patient.id, email: patient.email, purpose: 'pwreset' }, JWT_SECRET, { expiresIn: '30m' });
-      const origin = req.headers.origin || process.env.PUBLIC_URL || '';
-      const url = `${origin}/reset-password?token=${encodeURIComponent(token)}`;
+      const token = jwt.sign({ id: patient.id, email: patient.email, purpose: 'pwreset', pw: pwFingerprint(patient) }, JWT_SECRET, { expiresIn: '30m' });
+      const url = `${linkOrigin(req)}/reset-password?token=${encodeURIComponent(token)}`;
       try {
         const r = await sendPasswordReset({ to: patient.email, name: patient.name, url, firstTime });
         if (r.skipped && process.env.NODE_ENV !== 'production') { console.log('[pwreset:DEV] reset link:', url); devResetUrl = url; }
@@ -242,6 +251,8 @@ router.post('/patient-reset', async (req, res) => {
     if (payload.purpose !== 'pwreset') return res.status(400).json({ error: 'Invalid reset link.' });
     const patient = await prisma.patient.findUnique({ where: { id: payload.id } });
     if (!patient) return res.status(400).json({ error: 'Account not found.' });
+    // Single use: once a password is set the fingerprint changes and the link stops working.
+    if (payload.pw !== pwFingerprint(patient)) return res.status(400).json({ error: 'This reset link has already been used. Please request a new one.' });
     const hash = await bcrypt.hash(password, 10);
     await prisma.patient.update({ where: { id: patient.id }, data: { password: hash } });
     const login = jwt.sign({ id: patient.id, uhid: patient.uhid, name: patient.name, email: patient.email, role: 'patient' }, JWT_SECRET, { expiresIn: SESSION_TTL });
@@ -310,8 +321,9 @@ function requireAdmin(req, res, next) {
   if (!token) return res.status(401).json({ error: 'Not authenticated.' });
   try {
     const payload = jwt.verify(token, JWT_SECRET);
-    if (payload.purpose) return res.status(403).json({ error: 'Not an admin account.' });   // reset / activation link
-    if (payload.role && payload.role !== 'admin') return res.status(403).json({ error: 'Not an admin account.' });
+    // Only a real admin session. Every other token (patient, staff, reset links, report-share
+    // links) is signed with the same secret, so a missing role must never count as admin.
+    if (payload.purpose || payload.kind || payload.role !== 'admin') return res.status(403).json({ error: 'Not an admin account.' });
     req.admin = payload;
     next();
   } catch {

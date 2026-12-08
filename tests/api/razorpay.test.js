@@ -68,7 +68,10 @@
     check('verifying again is harmless', twice.status, 200);
 
     console.log('\n--- webhook ---');
-    const evt = (orderId, pay) => JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: pay, order_id: orderId, method: 'card', amount: 799900 } } } });
+    const evt = (orderId, pay, amount = 799900) => JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: pay, order_id: orderId, method: 'card', amount, currency: 'INR' } } } });
+    const cheap = evt(w.razorpayOrderId, `pay_X${stamp}`, 100);
+    const under = await call('POST', '/payments/webhook', null, cheap, { 'x-razorpay-signature': sign(WH, cheap) });
+    check('underpaid webhook does not mark paid', [under.body.amountMismatch, !!(await prisma.secondOpinion.findUnique({ where: { id: w.id } })).paidAt], [true, false]);
     const body = evt(w.razorpayOrderId, `pay_W${stamp}`);
     check('unsigned webhook rejected', (await call('POST', '/payments/webhook', null, body, { 'x-razorpay-signature': 'nope' })).status, 400);
     const hook = await call('POST', '/payments/webhook', null, body, { 'x-razorpay-signature': sign(WH, body) });
@@ -90,6 +93,31 @@
     check('  reports released to the desk', (await prisma.report.findFirst({ where: { caseId: c.id } })).status, 'Pending Review');
 
     check('webhook after verify does not double-charge', [dup.body.already, await prisma.invoice.count({ where: { caseId: a.id } })], [true, 1]);
+
+    console.log('\n--- admin billing keeps online payments as a record ---');
+    const adminTok = jwt.sign({ id: 1, email: 'a@b.com', name: 'Admin', role: 'admin' }, 't', { expiresIn: '1d' });
+    const binv = await prisma.invoice.findFirst({ where: { caseId: w.id } });
+    const listed = (await call('GET', `/invoices?q=${encodeURIComponent(binv.razorpayPaymentId)}`, adminTok)).body;
+    check('  found by payment ID, with case number', [listed.length, listed[0] && listed[0].caseNo, listed[0] && listed[0].source], [1, w.caseNo, 'Online']);
+    const edit = await call('PUT', `/invoices/${binv.id}`, adminTok, { patientName: 'Someone Else', amount: 1, method: 'Cash', status: 'Paid', notes: 'checked' });
+    const after = await prisma.invoice.findUnique({ where: { id: binv.id } });
+    check('  amount / patient / method cannot be edited, notes can', [edit.status, after.amount, after.patientName, after.method, after.notes], [200, 7999, binv.patientName, 'Card', 'checked']);
+    check('  cannot be deleted', (await call('DELETE', `/invoices/${binv.id}`, adminTok)).status, 409);
+    check('  patients cannot read billing', (await call('GET', '/invoices', tok)).status, 403);
+
+    console.log('\n--- refunds made in the Razorpay dashboard ---');
+    const refund = (amt, rid) => JSON.stringify({ event: 'refund.processed', payload: {
+      refund: { entity: { id: rid, payment_id: binv.razorpayPaymentId, amount: amt, currency: 'INR' } },
+      payment: { entity: { id: binv.razorpayPaymentId, amount: 799900, amount_refunded: amt, currency: 'INR' } } } });
+    const part = refund(100000, `rfnd_P${stamp}`);
+    check('  unsigned refund rejected', (await call('POST', '/payments/webhook', null, part, { 'x-razorpay-signature': 'x' })).status, 400);
+    const pr = await call('POST', '/payments/webhook', null, part, { 'x-razorpay-signature': sign(WH, part) });
+    check('  part refund is noted, still Paid', [pr.body.refunded, (await prisma.invoice.findUnique({ where: { id: binv.id } })).status], ['partial', 'Paid']);
+    const whole = refund(799900, `rfnd_F${stamp}`);
+    await call('POST', '/payments/webhook', null, whole, { 'x-razorpay-signature': sign(WH, whole) });
+    await call('POST', '/payments/webhook', null, whole, { 'x-razorpay-signature': sign(WH, whole) });
+    const ref = await prisma.invoice.findUnique({ where: { id: binv.id } });
+    check('  full refund marks it Refunded, noted once', [ref.status, (ref.notes.match(/rfnd_F/g) || []).length], ['Refunded', 1]);
   } catch (e) {
     fail++; console.log('FAIL  threw:', e.message);
   } finally {

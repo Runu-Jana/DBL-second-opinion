@@ -2,7 +2,7 @@
 const express = require('express');
 const prisma = require('../db');
 const { LIVE_CASE } = require('../lib/caseProgress');
-const { requireAdmin } = require('./auth');
+const { requireAdmin, linkOrigin } = require('./auth');
 const { crudRouter, str, int, inSet } = require('./_crud');
 const { CATEGORIES, splitCategories } = require('../lib/categories');
 const { logActivity } = require('../lib/audit');
@@ -253,7 +253,7 @@ secondOpinions.post('/:id/deliver', requireAdmin, async (req, res) => {
       await prisma.report.updateMany({ where: { patientUhid: kase.patientUhid, doctor: kase.expert }, data: { status: 'Reviewed' } }).catch(() => {});
     }
     const patient = kase.patientUhid ? await prisma.patient.findFirst({ where: { uhid: kase.patientUhid } }) : null;
-    const origin = req.headers.origin || process.env.PUBLIC_URL || '';
+    const origin = linkOrigin(req);
     let emailed = false;
     if (patient && patient.email) {
       const r = await sendOpinionReady({ to: patient.email, name: patient.name, doctor: kase.expert || 'our specialist', url: `${origin}/dashboard/opinion`, revised: isRevision })
@@ -280,11 +280,23 @@ const medications = crudRouter({
   },
 });
 
+// Online (Razorpay) payments are a ledger: amount, patient, method and payment id are fixed and
+// the row cannot be deleted; staff may only change the status (e.g. Refunded) and the notes.
 const invoices = crudRouter({
-  model: 'invoice', label: 'Invoice', statuses: S.invoice, searchFields: ['patientName', 'service'],
-  parse: (b) => {
+  model: 'invoice', label: 'Invoice', statuses: S.invoice, searchFields: ['patientName', 'service', 'razorpayPaymentId', 'notes', 'patientUhid'],
+  parse: (b, existing) => {
+    if (existing && existing.razorpayPaymentId) {
+      return { data: { status: inSet(b.status, S.invoice, existing.status), notes: str(b.notes) ?? existing.notes } };
+    }
     const patientName = need(b.patientName); if (!patientName) return { error: 'Patient is required.' };
     return { data: { patientName, patientUhid: str(b.patientUhid), service: str(b.service), amount: int(b.amount), date: str(b.date), method: inSet(b.method, ['Card', 'UPI', 'Cash', 'Bank Transfer', 'Insurance'], 'Card'), status: inSet(b.status, S.invoice, 'Pending'), notes: str(b.notes) } };
+  },
+  lockedDelete: (row) => (row.razorpayPaymentId ? 'Online payments are kept as a permanent record and cannot be deleted. Mark it Refunded instead.' : null),
+  decorate: async (rows) => {
+    const ids = [...new Set(rows.map((r) => r.caseId).filter(Boolean))];
+    const cases = ids.length ? await prisma.secondOpinion.findMany({ where: { id: { in: ids } }, select: { id: true, caseNo: true } }) : [];
+    const no = Object.fromEntries(cases.map((c) => [c.id, c.caseNo]));
+    return rows.map((r) => ({ ...r, caseNo: (r.caseId && no[r.caseId]) || null, source: r.razorpayPaymentId ? 'Online' : 'Manual' }));
   },
 });
 

@@ -10,11 +10,11 @@ const { notifyDoctor } = require('../lib/notify');
 
 const router = express.Router();
 
-// Records link to a patient by patientUhid (preferred) or patientName (fallback).
+// Records belong to a patient by patientUhid only. Matching by name as well let anyone who
+// signed up (or renamed themselves) as "Ramesh Kumar" read every other Ramesh Kumar's records.
 const mineWhere = (req) => ({
   OR: [
     ...(req.patient.uhid ? [{ patientUhid: req.patient.uhid }] : []),
-    ...(req.patient.name ? [{ patientName: { equals: req.patient.name, mode: 'insensitive' } }] : []),
   ],
 });
 const safeWhere = (req) => (mineWhere(req).OR.length ? mineWhere(req) : { id: -1 }); // no match → return nothing

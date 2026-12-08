@@ -25,8 +25,8 @@ const OTP_TTL_MS = 5 * 60 * 1000;      // code valid for 5 minutes
 const OTP_MAX_ATTEMPTS = 5;            // wrong-code guesses before the code is burned
 const OTP_RESEND_MS = 30 * 1000;      // cooldown between sends to one number
 const otpStore = new Map();           // normalizedPhone -> { hash, name, email, expiresAt, attempts, lastSentAt }
-const genOtp = () => String(Math.floor(100000 + Math.random() * 900000));   // 6-digit
-const genUhid = () => 'DBL' + (100000 + Math.floor(Math.random() * 900000));
+const genOtp = () => String(require('crypto').randomInt(100000, 1000000));   // 6-digit, unpredictable
+const genUhid = () => 'DBL' + require('crypto').randomInt(100000, 1000000);
 const OTP_SENDS_PER_HOUR = 5;          // per number, on top of the per-IP limiter in server.js
 const sendLog = new Map();            // normalizedPhone -> [timestamps of sends in the last hour]
 
@@ -89,7 +89,14 @@ router.post('/otp/send', async (req, res) => {
     if (otpTarget() === 'email') {
       const owner = await findPatientByPhone(phone);
       if (owner && looksEmail(owner.email) && owner.email.toLowerCase() !== email) { to = owner.email; sentTo = maskEmail(owner.email); }
+      // An account on this number with no email to send to: a code mailed to whatever address was
+      // typed would sign the typist into that patient's account. Refuse; the team can help.
+      if (owner && !looksEmail(owner.email)) {
+        otpStore.delete(phone);
+        return res.status(409).json({ error: 'This number already has an account. Please message us on WhatsApp and we will help you sign in.' });
+      }
     }
+    otpStore.get(phone).to = String(to).toLowerCase();
 
     let result;
     try { result = await sendCode({ to, name: name || 'there', code }); }
@@ -118,6 +125,11 @@ router.post('/otp/verify', async (req, res) => {
     // Verified — create the customer record (or claim an existing one with this phone).
     // The unique `uhid` is their code; future reports attach via Report.patientUhid.
     let patient = await findPatientByPhone(phone);
+    // By email, the code proves the inbox, not the phone: it opens an existing account only if
+    // it went to that account's own email (it may have been created after the code was sent).
+    if (patient && otpTarget() === 'email' && (!looksEmail(patient.email) || patient.email.toLowerCase() !== rec.to)) {
+      return res.status(409).json({ error: 'Please request a new code.' });
+    }
     if (!patient) {
       if (!rec.name) rec.name = placeholderName(phone);
       let uhid = genUhid();

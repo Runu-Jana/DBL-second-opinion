@@ -16,7 +16,7 @@ const resetLink = jwt.sign({ id: 2, email: 'a@b.com', purpose: 'pwreset' }, S, {
 const forged    = jwt.sign({ id: 1, email: 'a@b.com', role: 'admin' }, 'wrong-secret', { expiresIn: '15d' });
 
 check('new admin token (role:admin) admitted', await get('/patients', newAdmin), 200);
-check('legacy admin token (no role) still admitted', await get('/patients', oldAdmin), 200);
+check('token with no role refused (share links and old tokens are not admin)', await get('/patients', oldAdmin), 403);
 check('patient token refused', await get('/patients', patient), 403);
 check('doctor token refused', await get('/patients', doctor), 403);
 check('password-reset link token refused', await get('/patients', resetLink), 403);

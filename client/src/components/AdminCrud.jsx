@@ -33,6 +33,7 @@ function CrudModal({ cfg, item, patients, staff, onClose, onSaved, on401 }) {
   cfg.hidden && cfg.hidden.forEach((k) => { empty[k] = ''; });
   const [f, setF] = useState(empty);
   const [err, setErr] = useState('');
+  const locked = (cfg.lockedFields && cfg.lockedFields(item)) || [];
   useEffect(() => { setF(item ? { ...empty, ...item } : { ...empty, ...(cfg.defaults || {}) }); setErr(''); }, [item]); // eslint-disable-line
 
   const submit = (e) => {
@@ -49,12 +50,15 @@ function CrudModal({ cfg, item, patients, staff, onClose, onSaved, on401 }) {
     <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal modal-wide">
         <button className="modal-close" onClick={onClose} aria-label="Close">&times;</button>
-        <div className="modal-head left"><h3>{item ? `Edit ${cfg.noun}` : `Add ${cfg.noun}`}</h3>{cfg.modalSub && <p className="modal-sub">{cfg.modalSub}</p>}</div>
+        <div className="modal-head left"><h3>{item ? `Edit ${cfg.noun}` : `Add ${cfg.noun}`}</h3>{cfg.modalSub && <p className="modal-sub">{cfg.modalSub}</p>}
+          {locked.length > 0 && <p className="modal-sub">Online payment recorded by Razorpay. Only the status and notes can be changed.</p>}</div>
         <form className="admin-form" onSubmit={submit}>
           <div className="admin-form-grid">
             {cfg.fields.map((fl) => (
               <label key={fl.key} className={fl.full ? 'full' : ''}>{fl.label}
-                <Field field={fl} f={f} setF={setF} patients={patients} staff={staff} />
+                {locked.includes(fl.key)
+                  ? <input value={fl.type === 'number' ? rupees(f[fl.key] || 0) : (f[fl.key] ?? '')} readOnly disabled />
+                  : <Field field={fl} f={f} setF={setF} patients={patients} staff={staff} />}
               </label>
             ))}
           </div>
@@ -117,6 +121,23 @@ export default function AdminCrud({ cfg, flash, on401 }) {
     if (cfg.pickers?.includes('staff')) api('/staff', { on401 }).then(setStaff).catch(() => {});
   }, [cfg.endpoint]); // eslint-disable-line
 
+  // Download what is on screen (current search + status filter) as a spreadsheet-friendly CSV.
+  // Cells starting with = + - @ are prefixed so Excel never runs them as formulas.
+  const exportCsv = () => {
+    const cell = (v) => {
+      let t = v == null ? '' : String(v);
+      if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+      return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const rows = [cfg.csv.cols.map(([h]) => cell(h)).join(','), ...list.map((r) => cfg.csv.cols.map(([, k]) => cell(r[k])).join(','))];
+    const blob = new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${cfg.csv.file}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
   const del = (row) => {
     if (!window.confirm(`Delete this ${cfg.noun.toLowerCase()}? This cannot be undone.`)) return;
     api(`${cfg.endpoint}/${row.id}`, { method: 'DELETE', on401 }).then(() => { flash(`${cfg.noun} deleted.`); load(); }).catch((e) => flash(e.message, 'err'));
@@ -128,6 +149,7 @@ export default function AdminCrud({ cfg, flash, on401 }) {
         <div><h1>{cfg.title}</h1><p>{cfg.subtitle} — {list.length} shown.</p></div>
         <div className="adm-head-actions">
           <RefreshButton onClick={load} />
+          {cfg.csv && <button className="btn-ghost" onClick={exportCsv} disabled={!list.length}>Export CSV</button>}
           <button className="btn btn-primary" onClick={() => setModal(null)}>+ {cfg.addLabel || `Add ${cfg.noun}`}</button>
         </div>
       </div>
@@ -168,7 +190,7 @@ export default function AdminCrud({ cfg, flash, on401 }) {
                   <td><div className="row-actions">
                     {openProfile && <button type="button" className={'icon-btn' + (row.status === 'Pending Approval' ? ' review' : '')} onClick={() => openProfile(row)}>{row.status === 'Pending Approval' ? 'Review report' : 'View report'}</button>}
                     <button className="icon-btn" onClick={() => setModal(row)}>Edit</button>
-                    <button className="icon-btn danger" onClick={() => del(row)}>Delete</button>
+                    {!(cfg.lockedFields && cfg.lockedFields(row).length) && <button className="icon-btn danger" onClick={() => del(row)}>Delete</button>}
                   </div></td>
                 </tr>
               ))}

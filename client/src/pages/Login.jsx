@@ -14,7 +14,11 @@ export default function Login() {
   const { byKey } = useCatalog();
   const svcKey = params.get('service') || '';
   const svc = svcKey ? byKey(svcKey) : null;
-  const next = params.get('next') || (svc ? `/start?service=${svc.key}` : '/dashboard');
+  // Only a path on this site: "//evil.com", "/\evil.com" or a full URL would send the patient
+  // away after signing in (an open redirect someone could use in a fake login link).
+  const asked = params.get('next') || '';
+  const safeNext = /^\/(?![/\\])[^\s\\]*$/.test(asked) ? asked : '';
+  const next = safeNext || (svc ? `/start?service=${svc.key}` : '/dashboard');
 
   const [target, setTarget] = useState('phone');   // what the server sends the code to: phone or email
   const [phone, setPhone] = useState('');
