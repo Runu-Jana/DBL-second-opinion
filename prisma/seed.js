@@ -223,13 +223,18 @@ async function main() {
 
   // Admin
   const email = process.env.ADMIN_EMAIL || 'admin@dblhealthcare.com';
-  const passwordHash = await bcrypt.hash(process.env.ADMIN_PASSWORD || 'admin123', 10);
-  await prisma.admin.upsert({
-    where: { email },
-    update: {},
-    create: { email, name: process.env.ADMIN_NAME || 'DBL Admin', password: passwordHash },
-  });
-  console.log(`  ✓ admin ready: ${email}`);
+  // The live site never gets a known default password: without ADMIN_PASSWORD no admin is created.
+  if (process.env.NODE_ENV === 'production' && !process.env.ADMIN_PASSWORD) {
+    if (!(await prisma.admin.count())) console.warn('  ! ADMIN_PASSWORD is not set: no admin account created');
+  } else {
+    const passwordHash = await bcrypt.hash(process.env.ADMIN_PASSWORD || 'admin123', 10);
+    await prisma.admin.upsert({
+      where: { email },
+      update: {},
+      create: { email, name: process.env.ADMIN_NAME || 'DBL Admin', password: passwordHash },
+    });
+    console.log(`  ✓ admin ready: ${email}`);
+  }
 
   // Oncologists — only seed when empty, so re-running (e.g. on deploy) never
   // wipes changes made through the admin panel.
@@ -266,6 +271,16 @@ async function main() {
     console.log(`  ✓ ${blogPosts.length} blog posts inserted`);
   } else {
     console.log('  • blog posts already present — skipped');
+  }
+
+  // Everything below is made-up demo data (patients, staff with login emails, invoices…).
+  // Never put it into the live database: demo staff accounts could be activated by whoever
+  // controls their email domain.
+  if (process.env.NODE_ENV === 'production') {
+    await prisma.setting.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
+    console.log('  • production: demo records not seeded');
+    console.log('Done.');
+    return;
   }
 
   // Patients — idempotent guard

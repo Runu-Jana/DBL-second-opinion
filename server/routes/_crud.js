@@ -9,7 +9,9 @@ const str = (v) => (v !== undefined && v !== null && String(v).trim() !== '' ? S
 const int = (v, d = 0) => (Number.isFinite(+v) && v !== '' && v !== null ? Math.max(0, parseInt(v, 10)) : d);
 const inSet = (v, set, d) => (set.includes(v) ? v : d);
 
-function crudRouter({ model, parse, statuses = [], searchFields = [], orderBy = [{ updatedAt: 'desc' }], label }) {
+// Optional hooks: decorate(rows) adds read-only extras to the list; lockedDelete(row) returns a
+// reason the row may not be deleted; parse(body, existing) sees the stored row on update.
+function crudRouter({ model, parse, statuses = [], searchFields = [], orderBy = [{ updatedAt: 'desc' }], label, decorate, lockedDelete }) {
   const router = express.Router();
   const M = () => prisma[model];
   const NOUN = label || (model.charAt(0).toUpperCase() + model.slice(1));
@@ -21,7 +23,8 @@ function crudRouter({ model, parse, statuses = [], searchFields = [], orderBy = 
       const where = {};
       if (status && statuses.includes(status)) where.status = status;
       if (q && searchFields.length) where.OR = searchFields.map((fld) => ({ [fld]: { contains: String(q), mode: 'insensitive' } }));
-      res.json(await M().findMany({ where, orderBy }));
+      const rows = await M().findMany({ where, orderBy });
+      res.json(decorate ? await decorate(rows) : rows);
     } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load records.' }); }
   });
 
@@ -45,7 +48,9 @@ function crudRouter({ model, parse, statuses = [], searchFields = [], orderBy = 
 
   router.put('/:id', requireAdmin, async (req, res) => {
     try {
-      const { data, error } = parse(req.body);
+      const existing = await M().findUnique({ where: { id: +req.params.id } });
+      if (!existing) return res.status(404).json({ error: 'Not found.' });
+      const { data, error } = parse(req.body, existing);
       if (error) return res.status(400).json({ error });
       const updated = await M().update({ where: { id: +req.params.id }, data });
       logCrud(req, 'Updated', NOUN, nameOf(updated));
@@ -59,6 +64,12 @@ function crudRouter({ model, parse, statuses = [], searchFields = [], orderBy = 
 
   router.delete('/:id', requireAdmin, async (req, res) => {
     try {
+      if (lockedDelete) {
+        const row = await M().findUnique({ where: { id: +req.params.id } });
+        if (!row) return res.status(404).json({ error: 'Not found.' });
+        const why = lockedDelete(row);
+        if (why) return res.status(409).json({ error: why });
+      }
       const deleted = await M().delete({ where: { id: +req.params.id } });
       logCrud(req, 'Deleted', NOUN, nameOf(deleted));
       res.json({ ok: true });

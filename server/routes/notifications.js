@@ -9,12 +9,11 @@
 // the badge resetting when someone switches machine.
 const express = require('express');
 const prisma = require('../db');
-const { requireAdmin } = require('./auth');
+const { requireAdmin, JWT_SECRET } = require('./auth');
 
 const router = express.Router();
 
 const jwt = require('jsonwebtoken');
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
 
 // Every panel reads its own feed from one place. Rather than four near-identical routes, the
 // token says who is asking: patients are addressed by UHID, staff by name.
@@ -24,11 +23,9 @@ function whoAmI(req, res, next) {
   if (!token) return res.status(401).json({ error: 'Not authenticated.' });
   try {
     const p = jwt.verify(token, JWT_SECRET);
-    if (p.purpose) return res.status(403).json({ error: 'Not a session token.' });
-    const audience = p.role === 'patient' ? 'patient'
-      : p.role === 'doctor' ? 'doctor'
-      : p.role === 'counsellor' ? 'counsellor'
-      : 'admin';
+    // Only real sessions; a share link or reset link carries no role and must not read the admin feed.
+    if (p.purpose || p.kind || !['patient', 'doctor', 'counsellor', 'admin'].includes(p.role)) return res.status(403).json({ error: 'Not a session token.' });
+    const audience = p.role;
     const recipient = audience === 'patient' ? p.uhid : p.name;
     if (!recipient) return res.status(400).json({ error: 'This account has no notification address yet.' });
     req.who = { audience, recipient };

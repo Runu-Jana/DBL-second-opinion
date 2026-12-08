@@ -31,6 +31,20 @@ const sameHex = (a, b) => {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
 
+// Razorpay REST call with the server's own keys. Returns { ok, status, data }.
+async function rzp(path, { method = 'GET', body } = {}) {
+  const resp = await fetch(`https://api.razorpay.com/v1${path}`, {
+    method,
+    headers: { Authorization: 'Basic ' + Buffer.from(`${keyId()}:${keySecret()}`).toString('base64'), 'Content-Type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await resp.json().catch(() => ({}));
+  return { ok: resp.ok, status: resp.status, data };
+}
+
+// The amount (paise) a case must be paid in full, from the server's own price list.
+const duePaise = (kase) => (getService(kase.service) || SERVICES.so).price * 100;
+
 async function ownCase(req) {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || !req.patient.uhid) return null;
@@ -81,6 +95,24 @@ async function markPaid(kase, { paymentId, method, orderId = null }) {
   return { already: false, kase: fresh };
 }
 
+// A refund made in the Razorpay dashboard (webhook refund.processed): mark the invoice Refunded
+// when the whole amount has gone back, otherwise note the part refunded. Safe to receive twice.
+async function recordRefund(event) {
+  const ref = event.payload && event.payload.refund && event.payload.refund.entity;
+  const pay = event.payload && event.payload.payment && event.payload.payment.entity;
+  const paymentId = (ref && ref.payment_id) || (pay && pay.id);
+  if (!paymentId) return { ok: true, ignored: true };
+  const inv = await prisma.invoice.findFirst({ where: { razorpayPaymentId: paymentId } });
+  if (!inv) { console.error('razorpay refund: no invoice for', paymentId); return { ok: true, unknownPayment: true }; }
+  const refundedPaise = Number((pay && pay.amount_refunded) || (ref && ref.amount) || 0);
+  const full = refundedPaise >= inv.amount * 100;
+  const line = `Refund ${ref && ref.id ? ref.id + ' ' : ''}of ₹${Math.round(refundedPaise / 100)} processed by Razorpay.`;
+  const notes = (inv.notes || '').includes(line) ? inv.notes : [inv.notes, line].filter(Boolean).join('\n');
+  await prisma.invoice.update({ where: { id: inv.id }, data: { notes, ...(full ? { status: 'Refunded' } : {}) } });
+  logActivity(null, { kind: 'activity', actor: 'Razorpay', action: `${full ? 'Refunded' : 'Part-refunded'} ₹${Math.round(refundedPaise / 100)}`, target: inv.patientName, category: 'Payment' });
+  return { ok: true, refunded: full ? 'full' : 'partial' };
+}
+
 const paidView = (k) => ({ ok: true, caseId: k.id, caseNo: k.caseNo, status: k.status, paidAt: k.paidAt, dueAt: k.dueAt, amount: k.amount });
 
 // GET /api/payments/config — what the pay page needs to know.
@@ -95,13 +127,23 @@ router.post('/cases/:id/order', requirePatient, async (req, res) => {
     if (c.status !== 'Awaiting Payment') return res.status(409).json({ error: 'Please fill in the short form first.' });
     if (!configured()) return res.status(503).json({ error: 'Online payment is not set up yet. Please contact us on WhatsApp.', testPay: testPayAllowed() });
     const svc = getService(c.service) || SERVICES.so;
-    const resp = await fetch('https://api.razorpay.com/v1/orders', {
-      method: 'POST',
-      headers: { Authorization: 'Basic ' + Buffer.from(`${keyId()}:${keySecret()}`).toString('base64'), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount: svc.price * 100, currency: 'INR', receipt: c.caseNo || `case-${c.id}`, notes: { caseId: String(c.id), caseNo: c.caseNo || '', service: svc.key } }),
-    });
-    const order = await resp.json().catch(() => ({}));
-    if (!resp.ok || !order.id) { console.error('razorpay order failed:', resp.status, JSON.stringify(order).slice(0, 300)); return res.status(502).json({ error: 'Could not start the payment. Please try again.' }); }
+    // Reuse the case's open order, so a second tab or a retry pays the same order. A fresh
+    // order every click would leave an earlier one unmatched if it was paid later.
+    let order = null;
+    if (c.razorpayOrderId) {
+      const prev = await rzp(`/orders/${encodeURIComponent(c.razorpayOrderId)}`);
+      if (prev.ok && prev.data.status === 'paid') {
+        const pays = await rzp(`/orders/${encodeURIComponent(c.razorpayOrderId)}/payments`);
+        const got = pays.ok && (pays.data.items || []).find((p) => p.status === 'captured' && p.amount >= duePaise(c) && p.currency === 'INR');
+        if (got) { const { kase } = await markPaid(c, { paymentId: got.id, method: got.method, orderId: c.razorpayOrderId }); return res.status(409).json({ error: 'This case is already paid for.', ...paidView(kase) }); }
+      }
+      if (prev.ok && ['created', 'attempted'].includes(prev.data.status) && prev.data.amount === duePaise(c) && prev.data.currency === 'INR') order = prev.data;
+    }
+    if (!order) {
+      const made = await rzp('/orders', { method: 'POST', body: { amount: duePaise(c), currency: 'INR', receipt: c.caseNo || `case-${c.id}`, notes: { caseId: String(c.id), caseNo: c.caseNo || '', service: svc.key } } });
+      if (!made.ok || !made.data.id) { console.error('razorpay order failed:', made.status, JSON.stringify(made.data).slice(0, 300)); return res.status(502).json({ error: 'Could not start the payment. Please try again.' }); }
+      order = made.data;
+    }
     await prisma.secondOpinion.update({ where: { id: c.id }, data: { razorpayOrderId: order.id, amount: svc.price } });
     const patient = await prisma.patient.findUnique({ where: { id: req.patient.id } });
     res.json({ keyId: keyId(), orderId: order.id, amount: order.amount, currency: 'INR', name: 'DBL International', description: `${svc.name} · ${c.caseNo}`,
@@ -117,10 +159,21 @@ router.post('/cases/:id/verify', requirePatient, async (req, res) => {
     if (c.paidAt) return res.json(paidView(c));
     const b = req.body || {};
     if (!configured()) return res.status(503).json({ error: 'Online payment is not set up.' });
-    if (!c.razorpayOrderId || b.razorpay_order_id !== c.razorpayOrderId) return res.status(400).json({ error: 'This payment does not match your case.' });
+    if (!b.razorpay_order_id || !b.razorpay_payment_id) return res.status(400).json({ error: 'This payment does not match your case.' });
     const expected = hmac(keySecret(), `${b.razorpay_order_id}|${b.razorpay_payment_id}`);
     if (!sameHex(expected, b.razorpay_signature)) return res.status(400).json({ error: 'We could not confirm this payment. If money was taken, it will be matched shortly; please message us.' });
-    const { kase } = await markPaid(c, { paymentId: String(b.razorpay_payment_id), method: b.method || 'upi', orderId: c.razorpayOrderId });
+    if (b.razorpay_order_id !== c.razorpayOrderId) {
+      // Signed by Razorpay but for an older order: accept only if that order was made for this case.
+      const ord = await rzp(`/orders/${encodeURIComponent(b.razorpay_order_id)}`);
+      if (!ord.ok || String(ord.data.notes && ord.data.notes.caseId) !== String(c.id)) return res.status(400).json({ error: 'This payment does not match your case.' });
+    }
+    // Ask Razorpay what was actually paid (method too), instead of trusting the browser.
+    const pr = await rzp(`/payments/${encodeURIComponent(b.razorpay_payment_id)}`);
+    if (pr.ok && (pr.data.order_id !== b.razorpay_order_id || pr.data.currency !== 'INR' || !(Number(pr.data.amount) >= duePaise(c)) || !['authorized', 'captured'].includes(pr.data.status))) {
+      console.error('razorpay verify: payment mismatch', c.id, b.razorpay_payment_id, pr.data.status, pr.data.amount);
+      return res.status(400).json({ error: 'We could not confirm this payment. If money was taken, it will be matched shortly; please message us.' });
+    }
+    const { kase } = await markPaid(c, { paymentId: String(b.razorpay_payment_id), method: (pr.ok && pr.data.method) || 'upi', orderId: String(b.razorpay_order_id) });
     res.json(paidView(kase));
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not confirm the payment.' }); }
 });
@@ -146,9 +199,23 @@ router.post('/webhook', async (req, res) => {
     if (!secret || !sameHex(hmac(secret, raw), req.headers['x-razorpay-signature'])) return res.status(400).json({ error: 'Bad signature.' });
     let event; try { event = JSON.parse(raw.toString('utf8')); } catch { return res.status(400).json({ error: 'Bad body.' }); }
     const pay = event && event.payload && event.payload.payment && event.payload.payment.entity;
+    if (event && event.event === 'refund.processed') return res.json(await recordRefund(event));
     if (!pay || !['payment.captured', 'order.paid'].includes(event.event)) return res.json({ ok: true, ignored: true });
-    const kase = await prisma.secondOpinion.findFirst({ where: { razorpayOrderId: pay.order_id } });
-    if (!kase) return res.json({ ok: true, unknownOrder: true });
+    let kase = pay.order_id ? await prisma.secondOpinion.findFirst({ where: { razorpayOrderId: pay.order_id } }) : null;
+    if (!kase && pay.order_id) {
+      // An older order of a case (replaced before this payment landed): find the case from the
+      // order's own notes, which only our server could have written.
+      const ord = event.payload.order && event.payload.order.entity && event.payload.order.entity.id === pay.order_id
+        ? event.payload.order.entity : (await rzp(`/orders/${encodeURIComponent(pay.order_id)}`)).data;
+      const cid = Number(ord && ord.notes && ord.notes.caseId);
+      if (Number.isInteger(cid)) kase = await prisma.secondOpinion.findUnique({ where: { id: cid } });
+    }
+    if (!kase) { console.error('razorpay webhook: no case for order', pay.order_id, pay.id); return res.json({ ok: true, unknownOrder: true }); }
+    // Only a full payment in rupees counts.
+    if (pay.currency !== 'INR' || !(Number(pay.amount) >= duePaise(kase))) {
+      console.error('razorpay webhook: amount mismatch', kase.id, pay.id, pay.amount, pay.currency);
+      return res.json({ ok: true, amountMismatch: true });
+    }
     const r = await markPaid(kase, { paymentId: pay.id, method: pay.method, orderId: pay.order_id });
     res.json({ ok: true, already: r.already });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Webhook failed.' }); }

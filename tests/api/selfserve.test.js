@@ -77,6 +77,12 @@
     const oldLast10 = '8' + String(stamp).slice(-9);
     const old = await prisma.patient.create({ data: { name: `Old Patient ${stamp}`, uhid: `DBL${String(stamp).slice(-6)}`, phone: `+91 ${oldLast10.slice(0, 5)} ${oldLast10.slice(5)}`, status: 'Under Treatment' } });
     made.patients.push(old.uhid);
+    if (emailTarget) {
+      // Codes go by email: with no email on the account, a typed email must not open it.
+      const s0 = await call('POST', '/contact/otp/send', null, { purpose: 'login', phone: oldLast10, email: `intruder${stamp}@example.com` });
+      check('no email on file: a typed email is refused', s0.status, 409);
+      await prisma.patient.update({ where: { id: old.id }, data: { email: `old${stamp}@example.com` } });
+    }
     const s2 = await call('POST', '/contact/otp/send', null, { purpose: 'login', phone: oldLast10, ...(emailTarget ? { email: `old${stamp}@example.com` } : {}) });
     const v2 = await call('POST', '/contact/otp/verify', null, { phone: oldLast10, code: s2.body.devCode });
     check('same uhid as the old record', v2.body.uhid, old.uhid);

@@ -21,8 +21,10 @@ function openReceipt(inv, who) {
   <tr><td>Paid by</td><td>${esc(inv.method)}</td></tr><tr><td>Status</td><td>${esc(inv.status)}</td></tr>
   <tr><td>Amount</td><td>₹${Number(inv.amount || 0).toLocaleString('en-IN')}</td></tr></table>
   <p class="muted">${esc(inv.notes || '')}</p><p class="muted">GST and refund terms: to be added.</p>
-  <script>window.print()</script></body></html>`);
+  </body></html>`);
   w.document.close();
+  // Printed from here, not by a script inside the receipt: the site's security policy blocks inline scripts.
+  setTimeout(() => { try { w.focus(); w.print(); } catch { /* window closed */ } }, 250);
 }
 
 // Contact details, receipts, help and log out. Nothing medical here.

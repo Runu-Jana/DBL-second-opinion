@@ -211,6 +211,8 @@ router.patch('/:id', requirePatient, async (req, res) => {
 // Allowed while filling in the case, and later too (e.g. when the team asks for a missing report).
 router.post('/:id/files', requirePatient, (req, res) => {
   const { uploadReport, store, VIDEO_MAX, DOC_MAX, REQUEST_MAX, ALLOWED_VIDEO } = reportUploader;
+  // Browsers always declare the size; a streamed upload with no size could bypass the cap below.
+  if (!req.headers['content-length']) return res.status(411).json({ error: 'Please upload the files from the website form.' });
   if (Number(req.headers['content-length'] || 0) > REQUEST_MAX) return res.status(413).json({ error: 'That upload is too large. Please send fewer or smaller files.' });
   uploadReport.array('reports', 10)(req, res, async (err) => {
     if (err) {
@@ -402,7 +404,7 @@ router.post('/:id/share', requirePatient, async (req, res) => {
     const c = await ownCase(req);
     if (!c) return res.status(404).json({ error: 'Case not found.' });
     if (c.status !== 'Delivered') return res.status(409).json({ error: 'Your report is not ready yet.' });
-    const token = jwt.sign({ kind: 'report-share', caseId: c.id }, JWT_SECRET, { expiresIn: '30d' });
+    const token = jwt.sign({ kind: 'report-share', purpose: 'report-share', caseId: c.id }, JWT_SECRET, { expiresIn: '30d' });
     logActivity(req, { kind: 'activity', actor: c.patientName, action: 'Shared report link', target: c.caseNo, category: 'Case' });
     res.json({ path: `/shared-report/${token}`, expiresInDays: 30 });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not create a link.' }); }

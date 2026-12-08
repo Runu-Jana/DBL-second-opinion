@@ -124,13 +124,26 @@ const MODULE_CONFIGS = {
 
   billing: {
     title: 'Billing & Payments', subtitle: 'Invoices & payments', noun: 'Invoice', endpoint: '/invoices',
-    addLabel: 'Create Invoice', searchPlaceholder: 'Search patient or service…', statuses: INVOICE_STATUSES, pickers: ['patients'],
+    addLabel: 'Create Invoice', searchPlaceholder: 'Search patient, service, case or payment ID…', statuses: INVOICE_STATUSES, pickers: ['patients'],
     columns: [
       { key: 'patientName', label: 'Patient', sub: 'patientUhid' },
       { key: 'service', label: 'Service' }, { key: 'amount', label: 'Amount', money: true },
       { key: 'method', label: 'Method' }, { key: 'date', label: 'Date' },
+      { key: 'razorpayPaymentId', label: 'Payment', render: (r) => (r.razorpayPaymentId ? (
+        <span className="t-name">
+          <a href={`https://dashboard.razorpay.com/app/payments/${encodeURIComponent(r.razorpayPaymentId)}`} target="_blank" rel="noopener noreferrer">{r.razorpayPaymentId}</a>
+          {r.caseNo ? <span className="t-sub"> · {r.caseNo}</span> : ''}
+        </span>
+      ) : <span className="t-sub">Manual</span>) },
       { key: 'status', label: 'Status', badge: T.invoice },
     ],
+    // Online payments can only have their status and notes changed (enforced on the server too).
+    lockedFields: (row) => (row && row.razorpayPaymentId ? ['patientName', 'patientUhid', 'service', 'amount', 'method', 'date'] : []),
+    csv: {
+      file: 'dbl-payments',
+      cols: [['Date', 'date'], ['Patient', 'patientName'], ['UHID', 'patientUhid'], ['Case', 'caseNo'], ['Service', 'service'], ['Amount (Rs)', 'amount'],
+        ['Method', 'method'], ['Status', 'status'], ['Source', 'source'], ['Razorpay payment ID', 'razorpayPaymentId'], ['Notes', 'notes'], ['Recorded at', 'createdAt']],
+    },
     fields: [
       { key: 'patientName', label: 'Patient *', type: 'patient', required: true },
       { key: 'patientUhid', label: 'UHID', type: 'text', placeholder: 'Auto from patient' },
@@ -145,7 +158,8 @@ const MODULE_CONFIGS = {
     stats: (l) => [
       { label: 'Collected', value: rupees(l.filter((x) => x.status === 'Paid').reduce((s, x) => s + (x.amount || 0), 0)), tone: 'green' },
       { label: 'Outstanding', value: rupees(l.filter((x) => ['Pending', 'Overdue'].includes(x.status)).reduce((s, x) => s + (x.amount || 0), 0)), tone: 'amber' },
-      { label: 'Overdue', value: countBy(l, (x) => x.status === 'Overdue'), tone: 'rose' },
+      { label: 'Online payments', value: countBy(l, (x) => x.razorpayPaymentId && x.status === 'Paid') },
+      { label: 'Refunded', value: rupees(l.filter((x) => x.status === 'Refunded').reduce((s, x) => s + (x.amount || 0), 0)), tone: 'rose' },
       { label: 'Invoices', value: l.length },
     ],
   },

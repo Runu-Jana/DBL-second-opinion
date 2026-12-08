@@ -64,6 +64,8 @@ router.post('/video', requireAdmin, (req, res) => {
 // POST /api/upload/report  (public — patient uploads) -> creates "Pending Review" Report records
 router.post('/report', (req, res) => {
   // Checked before multer runs: once parsing starts the memory is already committed.
+  // Browsers always declare the size; a streamed upload with no size could bypass the cap below.
+  if (!req.headers['content-length']) return res.status(411).json({ error: 'Please upload the files from the website form.' });
   const declared = Number(req.headers['content-length'] || 0);
   if (declared > REQUEST_MAX) {
     return res.status(413).json({ error: `That upload is too large (max ${mb(REQUEST_MAX)} MB in total). Please send fewer or smaller files.` });
@@ -161,7 +163,9 @@ router.post('/report', (req, res) => {
         body: `${created.length} document${created.length === 1 ? '' : 's'} received. Our team will review them and come back to you.`, link: '/dashboard/cases' });
       await notifyCounsellors({ kind: 'report', title: 'New documents awaiting triage',
         body: `${patientName} uploaded ${created.length} document${created.length === 1 ? '' : 's'}.`, link: null });
-      res.status(201).json({ ok: true, count: created.length, patientUhid });
+      // The patient ID is never handed to an anonymous uploader on the live site (anyone can type
+      // someone else's email here); tests read it outside production.
+      res.status(201).json({ ok: true, count: created.length, ...(process.env.NODE_ENV !== 'production' ? { patientUhid } : {}) });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Could not save your reports.' }); }
   });
 });

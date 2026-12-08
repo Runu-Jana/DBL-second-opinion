@@ -40,17 +40,48 @@ const CLIENT_DIST = path.join(ROOT, 'client', 'dist');
 // — required so rate limiting sees the real client IP rather than the proxy's.
 app.set('trust proxy', 1);
 
-// Security headers. CSP is left off so it won't block the bundled SPA or cross-origin
-// (R2) images; the rest — HSTS, X-Frame-Options, nosniff, referrer-policy — are applied.
+// Security headers: HSTS, X-Frame-Options, nosniff, referrer-policy, and a Content Security
+// Policy. The CSP only lets the browser run scripts from this site and Razorpay's checkout, so
+// even if someone slipped markup into a page it could not run code or send sign-in tokens away.
+// Files (uploads) are served from this origin; images may also be data:/blob: (previews).
 app.use(helmet({
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: {
+    useDefaults: false,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+      mediaSrc: ["'self'", 'blob:', 'https:'],
+      connectSrc: ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', 'https://checkout.razorpay.com'],
+      frameSrc: ["'self'", 'blob:', 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+      workerSrc: ["'self'", 'blob:'],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'", 'https://api.razorpay.com'],
+      frameAncestors: ["'self'"],
+      // Live site only: on http://localhost this would rewrite every request to https.
+      ...(process.env.NODE_ENV === 'production' ? { upgradeInsecureRequests: [] } : {}),
+    },
+  },
   crossOriginEmbedderPolicy: false,
+  crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },   // Razorpay's bank pages open as popups
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 
 // CORS — restrict to an allowlist in production. Set CORS_ORIGINS="https://yourdomain.com"
 // (comma-separated for several). Unset = reflect origin (fine for local dev).
-const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+// On the live site with no CORS_ORIGINS set, only the site's own address (with and without www).
+const siteOrigins = () => {
+  try {
+    const u = new URL(process.env.PUBLIC_URL);
+    const bare = u.host.replace(/^www\./, '');
+    return [`${u.protocol}//${bare}`, `${u.protocol}//www.${bare}`];
+  } catch { return []; }
+};
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean)
+  .concat(!process.env.CORS_ORIGINS && process.env.NODE_ENV === 'production' ? siteOrigins() : []);
 app.use(cors({ origin: ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS : true }));
 
 // Razorpay signs the exact bytes it sends, so the webhook needs the raw body, not parsed JSON.
@@ -114,6 +145,9 @@ app.get('/api/health/db', require('./lib/dbhealth'));
 // ---- Uploaded files (doctor photos, patient reports) — streamed from R2 or local disk ----
 app.get('/uploads/:key', async (req, res) => {
   try {
+    // Patient documents: never indexed by search engines, never kept in shared caches.
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    res.set('Cache-Control', 'private, max-age=3600');
     const found = await storage.streamTo(req.params.key, res);
     if (!found && !res.headersSent) res.status(404).send('Not found');
   } catch (e) {
@@ -134,6 +168,7 @@ app.get('/robots.txt', (req, res) => {
       'Disallow: /doctor',
       'Disallow: /dashboard',
       'Disallow: /api/',
+      'Disallow: /uploads/',
       'Disallow: /report',
       '',
       `Sitemap: ${baseUrl(req)}/sitemap.xml`,
